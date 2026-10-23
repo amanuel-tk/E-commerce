@@ -32,7 +32,7 @@ psql:
 	$(COMPOSE) exec postgres psql -U $(CORE_POSTGRES_USER) -d $(CORE_POSTGRES_DB)
 
 migrate-create:
-	@test -n "$(name)" || (echo "usage: make migrate-create name=create_users" && exit 1)
+	$(if $(name),,$(error usage: make migrate-create name=create_users))
 	migrate create -ext sql -dir $(MIGRATIONS_DIR) -seq $(name)
 
 migrate-up:
