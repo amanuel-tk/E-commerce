@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/amanuel-tk/E-commerce/services/core/internal/httpx"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/user"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,9 +15,10 @@ import (
 )
 
 type Deps struct {
-	Logger *slog.Logger
-	DB     *pgxpool.Pool
-	RDB    *redis.Client
+	Logger      *slog.Logger
+	DB          *pgxpool.Pool
+	RDB         *redis.Client
+	UserHandler *user.Handler
 }
 
 func NewRouter(d Deps) http.Handler {
@@ -31,6 +33,10 @@ func NewRouter(d Deps) http.Handler {
 	)
 
 	r.Get("/healthz", healthHandler(d))
+
+	r.Route("/api/v1", func(r chi.Router) {
+		d.UserHandler.RegisterRoutes(r)
+	})
 
 	return r
 }
