@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 type UserStore interface {
@@ -22,6 +24,18 @@ type Service struct {
 type PasswordHasher interface {
 	Hash(password string) (string, error)
 	Compare(hash, password string) error
+}
+type bcryptHasher struct{ cost int }
+
+func NewBcryptHasher(cost int) PasswordHasher { return bcryptHasher{cost: cost} }
+
+func (h bcryptHasher) Hash(pw string) (string, error) {
+	b, err := bcrypt.GenerateFromPassword([]byte(pw), h.cost)
+	return string(b), err
+}
+
+func (h bcryptHasher) Compare(hash, pw string) error {
+	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw))
 }
 
 func NewService(users UserStore, hasher PasswordHasher, jwt *TokenManager) (*Service, error) {
