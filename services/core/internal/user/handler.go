@@ -19,7 +19,7 @@ func NewHandler(svc *Service, log *slog.Logger) *Handler {
 
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	var req RegisterRequest
-	if httpx.DecodeJson(w, r, &req) {
+	if !httpx.DecodeJson(w, r, &req) {
 		return
 	}
 	u, err := h.svc.RegisterUser(r.Context(), RegisterParams{
@@ -47,7 +47,7 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not found")
 	default:
-		// Log the real cause; never send it to the client.
+
 		h.log.ErrorContext(r.Context(), "unhandled error", "err", err)
 		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
 	}
