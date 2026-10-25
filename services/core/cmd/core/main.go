@@ -14,6 +14,7 @@ import (
 	"github.com/amanuel-tk/E-commerce/services/core/internal/database"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/logger"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/server"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/user"
 )
 
 func main() {
@@ -49,12 +50,38 @@ func run() error {
 	}
 	defer rdb.Close()
 
+	privKey, err := os.ReadFile(cfg.JWTPrivateKeyPath)
+	if err != nil {
+		return err
+	}
+
+	tm, err := user.NewTokenManager(privKey, user.TokenConfig{
+		Issuer:    "user-service",
+		Audience:  "shop",
+		KeyID:     "2026-10",
+		AccessTTL: 15 * time.Minute,
+	})
+
+	if err != nil {
+		return err
+	}
+
+	userRepo := user.NewRepository(db)
+	userSVC, err := user.NewService(userRepo, user.NewBcryptHasher(12), tm)
+
+	if err != nil {
+		return err
+	}
+
+	userHandler := user.NewHandler(userSVC, lg)
+
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: server.NewRouter(server.Deps{
-			Logger: lg,
-			DB:     db,
-			RDB:    rdb,
+			Logger:      lg,
+			DB:          db,
+			RDB:         rdb,
+			UserHandler: userHandler,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
