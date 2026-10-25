@@ -8,11 +8,12 @@ import (
 )
 
 type Config struct {
-	Port        string
-	DatabaseURL string
-	RedisAddr   string
-	LogLevel    string
-	LogFormat   string
+	Port              string
+	DatabaseURL       string
+	RedisAddr         string
+	LogLevel          string
+	LogFormat         string
+	JWTPrivateKeyPath string
 }
 
 func LoadConfig() (*Config, error) {
@@ -20,15 +21,19 @@ func LoadConfig() (*Config, error) {
 	_ = godotenv.Load()
 
 	cfg := &Config{
-		Port:        getEnv("CORE_PORT", "3000"),
-		DatabaseURL: os.Getenv("CORE_DATABASE_URL"),
-		RedisAddr:   getEnv("CORE_REDIS_ADDR", "localhost:6379"),
-		LogLevel:    getEnv("CORE_LOG_LEVEL", "info"),
-		LogFormat:   getEnv("CORE_LOG_FORMAT", "text"),
+		Port:              getEnv("CORE_PORT", "3000"),
+		DatabaseURL:       os.Getenv("CORE_DATABASE_URL"),
+		RedisAddr:         getEnv("CORE_REDIS_ADDR", "localhost:6379"),
+		LogLevel:          getEnv("CORE_LOG_LEVEL", "info"),
+		LogFormat:         getEnv("CORE_LOG_FORMAT", "text"),
+		JWTPrivateKeyPath: os.Getenv("PRIVATE_KEY_PATH"),
 	}
 
 	if cfg.DatabaseURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL is required")
+	}
+	if cfg.JWTPrivateKeyPath == "" {
+		return nil, fmt.Errorf("PRIVATE_KEY_PATH is required")
 	}
 
 	return cfg, nil

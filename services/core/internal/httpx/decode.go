@@ -30,5 +30,6 @@ func DecodeJson(w http.ResponseWriter, r *http.Request, dst any) bool {
 		}
 		return false
 	}
+
 	return true
 }
