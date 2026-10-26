@@ -2,30 +2,63 @@ package user
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 )
 
 type UserStore interface {
 	CreateUser(ctx context.Context, u *User) error
-}
-type ServiceConfig struct {
-	RefreshTTL time.Duration
+	GetUserByEmail(ctx context.Context, email string) (User, error)
+	GetUserByUsername(ctx context.Context, username string) (User, error)
 }
 
-type Service struct {
-	users     UserStore
-	jwt       *TokenManager
-	hasher    PasswordHasher
-	dummyHash string
+type RefreshTokenStore interface {
+	CreateRefreshToken(
+		ctx context.Context,
+		token *RefreshToken,
+	) error
+}
+
+type ServiceConfig struct {
+	RefreshTTL time.Duration
 }
 type PasswordHasher interface {
 	Hash(password string) (string, error)
 	Compare(hash, password string) error
 }
 type bcryptHasher struct{ cost int }
+
+type RegisterParams struct {
+	Email       string
+	Username    string
+	Password    string
+	DisplayName string
+}
+
+type Session struct {
+	AccessToken      string
+	AccessExpiresIn  int
+	RefreshToken     string
+	RefreshExpiresAt time.Time
+	User             User
+}
+
+type Service struct {
+	users     UserStore
+	refresh   RefreshTokenStore
+	jwt       *TokenManager
+	hasher    PasswordHasher
+	cfg       ServiceConfig
+	log       *slog.Logger
+	now       func() time.Time
+	dummyHash string
+}
 
 func NewBcryptHasher(cost int) PasswordHasher { return bcryptHasher{cost: cost} }
 
@@ -38,22 +71,25 @@ func (h bcryptHasher) Compare(hash, pw string) error {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw))
 }
 
-func NewService(users UserStore, hasher PasswordHasher, jwt *TokenManager) (*Service, error) {
-	dummy, err := hasher.Hash("dummy-password-for-timing")
+func NewService(users UserStore, refresh RefreshTokenStore, hasher PasswordHasher, jwt *TokenManager, cfg ServiceConfig, logger *slog.Logger) (*Service, error) {
+	if cfg.RefreshTTL <= 0 {
+		return nil, fmt.Errorf("refresh TTL must be positive")
+	}
+	dummyHash, err := hasher.Hash("dummy-password-for-timing")
 	if err != nil {
 		return nil, fmt.Errorf("create dummy hash: %w", err)
 	}
 
 	return &Service{
 		users:     users,
+		refresh:   refresh,
 		jwt:       jwt,
 		hasher:    hasher,
-		dummyHash: dummy,
+		cfg:       cfg,
+		log:       logger,
+		now:       time.Now,
+		dummyHash: dummyHash,
 	}, nil
-}
-
-type RegisterParams struct {
-	Email, Username, Password, DisplayName string
 }
 
 func (s *Service) RegisterUser(ctx context.Context, p RegisterParams) (User, error) {
@@ -83,4 +119,80 @@ func (s *Service) RegisterUser(ctx context.Context, p RegisterParams) (User, err
 		return User{}, err
 	}
 	return u, nil
+}
+
+func (s *Service) Login(ctx context.Context, identifier string, password string) (Session, error) {
+
+	identifier = strings.ToLower(strings.TrimSpace(identifier))
+
+	if identifier == "" || password == "" || len(password) > 72 {
+
+		return Session{}, ErrInvalidCredentials
+	}
+
+	var (
+		u   User
+		err error
+	)
+	if strings.Contains(identifier, "@") {
+		u, err = s.users.GetUserByEmail(ctx, identifier)
+
+	} else {
+		u, err = s.users.GetUserByUsername(ctx, identifier)
+	}
+	if err != nil {
+
+		if errors.Is(err, ErrNotFound) {
+			_ = s.hasher.Compare(s.dummyHash, password)
+
+			return Session{}, ErrInvalidCredentials
+		}
+
+		return Session{}, fmt.Errorf("find login user: %w", err)
+	}
+	err = s.hasher.Compare(u.PasswordHash, password)
+
+	if err != nil {
+		if !errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+			s.log.ErrorContext(ctx, "password hash verification failed", "user_id", u.ID, "error", err)
+		}
+
+		return Session{}, ErrInvalidCredentials
+	}
+	return s.issueSession(ctx, u, uuid.New())
+}
+
+func (s *Service) issueSession(ctx context.Context, u User, familyID uuid.UUID) (Session, error) {
+
+	raw, hash, err := NewRefreshToken()
+	if err != nil {
+		return Session{}, err
+	}
+	accessToken, err := s.jwt.Issue(u)
+	if err != nil {
+		return Session{}, fmt.Errorf("sign access token: %w", err)
+	}
+
+	expiresAt := s.now().Add(s.cfg.RefreshTTL)
+
+	refreshToken := RefreshToken{
+		UserID:    u.ID,
+		FamilyID:  familyID,
+		TokenHash: hash,
+		ExpiresAt: expiresAt,
+	}
+
+	if err := s.refresh.CreateRefreshToken(ctx, &refreshToken); err != nil {
+
+		return Session{}, fmt.Errorf("save refresh token: %w", err)
+	}
+
+	// Step 5: Return session to the HTTP handler.
+	return Session{
+		AccessToken:      accessToken,
+		AccessExpiresIn:  int(s.jwt.AccessTTL().Seconds()),
+		RefreshToken:     raw,
+		RefreshExpiresAt: expiresAt,
+		User:             u,
+	}, nil
 }
