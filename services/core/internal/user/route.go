@@ -8,5 +8,7 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/register", h.Register)
+		r.Post("/login", h.Login)
 	})
+
 }
