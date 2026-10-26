@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -63,4 +64,104 @@ func (r *Repository) CreateUser(ctx context.Context, u *User) error {
 
 	return nil
 
+}
+
+const userSelect = `
+    SELECT
+        u.id,
+        u.email,
+        u.username,
+        u.password_hash,
+        u.display_name,
+        u.email_verified_at,
+        u.created_at,
+        u.updated_at,
+        COALESCE(
+            array_agg(r.role ORDER BY r.role)
+            FILTER (WHERE r.role IS NOT NULL),
+            '{}'
+        )
+    FROM users u
+    LEFT JOIN user_roles r ON r.user_id = u.id
+`
+
+func scanUser(row pgx.Row) (User, error) {
+
+	var u User
+	var roles []string
+
+	err := row.Scan(
+		&u.ID,
+		&u.Email,
+		&u.Username,
+		&u.PasswordHash,
+		&u.DisplayName,
+		&u.EmailVerifiedAt,
+		&u.CreatedAt,
+		&u.UpdatedAt,
+		&roles,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, ErrNotFound
+	}
+
+	if err != nil {
+		return User{}, fmt.Errorf("scan user: %w", err)
+	}
+
+	u.Roles = make([]Role, len(roles))
+
+	for i, role := range roles {
+		u.Roles[i] = Role(role)
+	}
+
+	return u, nil
+}
+
+func (r *Repository) GetUserByEmail(ctx context.Context, email string) (User, error) {
+
+	return scanUser(
+		r.db.QueryRow(
+			ctx,
+			userSelect+`
+                WHERE u.email = $1
+                GROUP BY u.id
+            `,
+			email,
+		),
+	)
+}
+
+func (r *Repository) GetUserByUsername(ctx context.Context, username string) (User, error) {
+
+	return scanUser(
+		r.db.QueryRow(
+			ctx,
+			userSelect+`
+                WHERE u.username = $1
+                GROUP BY u.id
+            `,
+			username,
+		),
+	)
+}
+
+func (r *Repository) CreateRefreshToken(ctx context.Context, token *RefreshToken) error {
+
+	err := r.db.QueryRow(ctx, `INSERT INTO refresh_tokens (user_id,family_id,token_hash,expires_at)VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
+		token.UserID,
+		token.FamilyID,
+		token.TokenHash,
+		token.ExpiresAt,
+	).Scan(
+		&token.ID,
+		&token.CreatedAt,
+	)
+
+	if err != nil {
+		return fmt.Errorf("create refresh token: %w", err)
+	}
+
+	return nil
 }
