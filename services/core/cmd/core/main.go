@@ -67,13 +67,32 @@ func run() error {
 	}
 
 	userRepo := user.NewRepository(db)
-	userSVC, err := user.NewService(userRepo, user.NewBcryptHasher(12), tm)
 
+	userSVC, err := user.NewService(
+		userRepo,
+		userRepo,
+		user.NewBcryptHasher(12),
+		tm,
+		user.ServiceConfig{
+			RefreshTTL: 30 * 24 * time.Hour,
+		},
+		lg,
+	)
 	if err != nil {
 		return err
 	}
 
-	userHandler := user.NewHandler(userSVC, lg)
+	cookieSecure := os.Getenv("COOKIE_SECURE") != "false"
+
+	userHandler := user.NewHandler(
+		userSVC,
+		user.CookieConfig{
+			Name:   "refresh_token",
+			Path:   "/api/v1/auth",
+			Secure: cookieSecure,
+		},
+		lg,
+	)
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
