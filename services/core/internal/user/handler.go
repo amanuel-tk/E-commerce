@@ -4,17 +4,26 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/amanuel-tk/E-commerce/services/core/internal/httpx"
 )
 
+type CookieConfig struct {
+	Name   string
+	Path   string
+	Secure bool
+}
+
 type Handler struct {
-	svc *Service
+	svc    *Service
+	cookie CookieConfig
+
 	log *slog.Logger
 }
 
-func NewHandler(svc *Service, log *slog.Logger) *Handler {
-	return &Handler{svc: svc, log: log}
+func NewHandler(svc *Service, cookie CookieConfig, log *slog.Logger) *Handler {
+	return &Handler{svc: svc, cookie: cookie, log: log}
 }
 
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
@@ -31,6 +40,57 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, NewUserResponse(u))
+}
+
+func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+
+	var req LoginRequest
+
+	if !httpx.DecodeJson(w, r, &req) {
+		return
+	}
+
+	session, err := h.svc.Login(
+		r.Context(),
+		req.Identifier,
+		req.Password,
+	)
+
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	h.writeSession(w, session)
+}
+
+func (h *Handler) writeSession(w http.ResponseWriter, session Session) {
+
+	h.setRefreshCookie(w, session.RefreshToken, session.RefreshExpiresAt)
+	httpx.WriteJSON(
+		w,
+		http.StatusOK,
+		AuthResponse{
+			AccessToken: session.AccessToken,
+			TokenType:   "Bearer",
+			ExpiresIn:   session.AccessExpiresIn,
+			User:        NewUserResponse(session.User),
+		},
+	)
+}
+
+func (h *Handler) setRefreshCookie(w http.ResponseWriter, value string, expires time.Time) {
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     h.cookie.Name,
+		Value:    value,
+		Path:     h.cookie.Path,
+		Expires:  expires,
+		MaxAge:   int(time.Until(expires).Seconds()),
+		HttpOnly: true,
+		Secure:   h.cookie.Secure,
+		SameSite: http.SameSiteLaxMode,
+	})
 }
 
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
