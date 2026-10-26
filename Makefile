@@ -23,7 +23,7 @@ ps:
 	$(COMPOSE) ps
 
 run: 
-	go run ./services/core/cmd/core
+	air
 
 # test:          
 # 	go test -race ./...
