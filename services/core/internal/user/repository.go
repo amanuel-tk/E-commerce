@@ -203,3 +203,82 @@ func (r *Repository) GetRefreshTokenByHash(ctx context.Context, hash []byte) (Re
 	return token, nil
 
 }
+
+func (r *Repository) RotateRefreshToken(ctx context.Context, oldHash []byte, next *RefreshToken) error {
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin refresh tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	var familyID uuid.UUID
+
+	err = tx.QueryRow(ctx, ` SELECT family_id FROM refresh_tokens WHERE token_hash = $1 `, oldHash).Scan(&familyID)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidToken
+	}
+	if err != nil {
+		return fmt.Errorf("find token family: %w", err)
+	}
+	_, err = tx.Exec(ctx, `
+        SELECT pg_advisory_xact_lock(
+            hashtextextended($1::text, 0)
+        )
+    `, familyID.String())
+
+	if err != nil {
+		return fmt.Errorf("lock token family: %w", err)
+	}
+
+	var oldID, userID uuid.UUID
+	var used, revoked, notExpired bool
+
+	err = tx.QueryRow(ctx, ` SELECT id, user_id, used_at IS NOT NULL, revoked_at IS NOT NULL, expires_at > NOW() FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE `, oldHash).Scan(&oldID, &userID, &used, &revoked, &notExpired)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrInvalidToken
+	}
+	if err != nil {
+		return fmt.Errorf("lock old token: %w", err)
+	}
+
+	if revoked || !notExpired {
+		return ErrInvalidToken
+	}
+
+	if used {
+		_, err = tx.Exec(ctx, ` UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = $1 AND revoked_at IS NULL `, familyID)
+
+		if err != nil {
+			return fmt.Errorf("revoke reused family: %w", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return fmt.Errorf("commit family revoke: %w", err)
+		}
+
+		return errRefreshTokenReuse
+	}
+	tag, err := tx.Exec(ctx, ` UPDATE refresh_tokens SET used_at = NOW() WHERE id = $1 AND used_at IS NULL `, oldID)
+
+	if err != nil {
+		return fmt.Errorf("consume old token: %w", err)
+	}
+
+	if tag.RowsAffected() != 1 {
+		return ErrInvalidToken
+	}
+	next.UserID = userID
+	next.FamilyID = familyID
+
+	err = tx.QueryRow(ctx, ` INSERT INTO refresh_tokens ( user_id, family_id, token_hash, expires_at ) VALUES ($1, $2, $3, $4) RETURNING id, created_at`, next.UserID, next.FamilyID, next.TokenHash, next.ExpiresAt).Scan(&next.ID, &next.CreatedAt)
+
+	if err != nil {
+		return fmt.Errorf("insert new refresh token: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit refresh rotation: %w", err)
+	}
+
+	return nil
+}
