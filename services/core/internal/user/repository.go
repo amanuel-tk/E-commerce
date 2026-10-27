@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -147,6 +148,12 @@ func (r *Repository) GetUserByUsername(ctx context.Context, username string) (Us
 	)
 }
 
+func (r *Repository) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
+	return scanUser(
+		r.db.QueryRow(ctx, userSelect+` WHERE u.id = $1 GROUP BY u.id `, id),
+	)
+}
+
 func (r *Repository) CreateRefreshToken(ctx context.Context, token *RefreshToken) error {
 
 	err := r.db.QueryRow(ctx, `INSERT INTO refresh_tokens (user_id,family_id,token_hash,expires_at)VALUES ($1, $2, $3, $4) RETURNING id, created_at`,
@@ -164,4 +171,35 @@ func (r *Repository) CreateRefreshToken(ctx context.Context, token *RefreshToken
 	}
 
 	return nil
+}
+
+func (r *Repository) GetRefreshTokenByHash(ctx context.Context, hash []byte) (RefreshToken, error) {
+
+	var token RefreshToken
+
+	err := r.db.QueryRow(ctx, `
+        SELECT id, user_id, family_id, token_hash, created_at, expires_at, used_at, revoked_at FROM refresh_tokens WHERE token_hash = $1`, hash).Scan(
+		&token.ID,
+		&token.UserID,
+		&token.FamilyID,
+		&token.TokenHash,
+		&token.CreatedAt,
+		&token.ExpiresAt,
+		&token.UsedAt,
+		&token.RevokedAt,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return RefreshToken{}, ErrNotFound
+	}
+
+	if err != nil {
+		return RefreshToken{}, fmt.Errorf(
+			"get refresh token: %w",
+			err,
+		)
+	}
+
+	return token, nil
+
 }
