@@ -8,6 +8,8 @@ var (
 	ErrInvalidCredentials = errors.New("invalid credentials")
 	ErrInvalidToken       = errors.New("invalid or expired token")
 	ErrNotFound           = errors.New("not found")
+
+	errRefreshTokenReuse = errors.New("refresh token reuse detected")
 )
 
 type ValidationError struct {
