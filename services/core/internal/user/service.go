@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,13 +17,13 @@ type UserStore interface {
 	CreateUser(ctx context.Context, u *User) error
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByUsername(ctx context.Context, username string) (User, error)
+	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
 }
 
 type RefreshTokenStore interface {
-	CreateRefreshToken(
-		ctx context.Context,
-		token *RefreshToken,
-	) error
+	CreateRefreshToken(ctx context.Context, token *RefreshToken) error
+	GetRefreshTokenByHash(ctx context.Context, hash []byte) (RefreshToken, error)
+	RotateRefreshToken(ctx context.Context, oldHash []byte, next *RefreshToken) error
 }
 
 type ServiceConfig struct {
@@ -187,11 +188,91 @@ func (s *Service) issueSession(ctx context.Context, u User, familyID uuid.UUID) 
 		return Session{}, fmt.Errorf("save refresh token: %w", err)
 	}
 
-	// Step 5: Return session to the HTTP handler.
 	return Session{
 		AccessToken:      accessToken,
 		AccessExpiresIn:  int(s.jwt.AccessTTL().Seconds()),
 		RefreshToken:     raw,
+		RefreshExpiresAt: expiresAt,
+		User:             u,
+	}, nil
+}
+
+func (s *Service) Refresh(ctx context.Context, rawToken string) (Session, error) {
+	decoded, err := base64.RawURLEncoding.DecodeString(rawToken)
+
+	if err != nil || len(decoded) != 32 || base64.RawURLEncoding.EncodeToString(decoded) != rawToken {
+		return Session{}, ErrInvalidToken
+	}
+	oldHash := HashToken(rawToken)
+	oldToken, err := s.refresh.GetRefreshTokenByHash(
+		ctx,
+		oldHash,
+	)
+	if errors.Is(err, ErrNotFound) {
+		return Session{}, ErrInvalidToken
+	}
+	if err != nil {
+		return Session{}, fmt.Errorf(
+			"find refresh token: %w",
+			err,
+		)
+	}
+	if oldToken.RevokedAt != nil || !s.now().Before(oldToken.ExpiresAt) {
+		return Session{}, ErrInvalidToken
+	}
+	u, err := s.users.GetUserByID(
+		ctx,
+		oldToken.UserID,
+	)
+
+	if errors.Is(err, ErrNotFound) {
+		return Session{}, ErrInvalidToken
+	}
+
+	if err != nil {
+		return Session{}, fmt.Errorf(
+			"load refresh user: %w",
+			err,
+		)
+	}
+	newRaw, newHash, err := NewRefreshToken()
+	if err != nil {
+		return Session{}, err
+	}
+	expiresAt := s.now().Add(s.cfg.RefreshTTL)
+	next := RefreshToken{
+		UserID:    u.ID,
+		FamilyID:  oldToken.FamilyID,
+		TokenHash: newHash,
+		ExpiresAt: expiresAt,
+	}
+	accessToken, err := s.jwt.Issue(u)
+
+	if err != nil {
+		return Session{}, fmt.Errorf(
+			"sign refreshed access token: %w",
+			err,
+		)
+	}
+	err = s.refresh.RotateRefreshToken(ctx, oldHash, &next)
+
+	if errors.Is(err, errRefreshTokenReuse) {
+		s.log.WarnContext(ctx, "refresh token reuse detected", "user_id", oldToken.UserID, "family_id", oldToken.FamilyID)
+		return Session{}, ErrInvalidToken
+	}
+
+	if errors.Is(err, ErrInvalidToken) {
+		return Session{}, ErrInvalidToken
+	}
+
+	if err != nil {
+		return Session{}, fmt.Errorf("rotate refresh token: %w", err)
+	}
+
+	return Session{
+		AccessToken:      accessToken,
+		AccessExpiresIn:  int(s.jwt.AccessTTL().Seconds()),
+		RefreshToken:     newRaw,
 		RefreshExpiresAt: expiresAt,
 		User:             u,
 	}, nil
