@@ -64,19 +64,23 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	h.writeSession(w, session)
 }
 
-func (h *Handler) writeSession(w http.ResponseWriter, session Session) {
+func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
+	cookie, err := r.Cookie(h.cookie.Name)
 
-	h.setRefreshCookie(w, session.RefreshToken, session.RefreshExpiresAt)
-	httpx.WriteJSON(
-		w,
-		http.StatusOK,
-		AuthResponse{
-			AccessToken: session.AccessToken,
-			TokenType:   "Bearer",
-			ExpiresIn:   session.AccessExpiresIn,
-			User:        NewUserResponse(session.User),
-		},
-	)
+	if err != nil || cookie.Value == "" {
+		httpx.WriteError(w, http.StatusUnauthorized, "missing refresh token")
+		return
+	}
+	session, err := h.svc.Refresh(r.Context(), cookie.Value)
+
+	if err != nil {
+		if errors.Is(err, ErrInvalidToken) {
+			h.clearRefreshCookie(w)
+		}
+		h.writeError(w, r, err)
+		return
+	}
+	h.writeSession(w, session)
 }
 
 func (h *Handler) setRefreshCookie(w http.ResponseWriter, value string, expires time.Time) {
@@ -111,4 +115,33 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		h.log.ErrorContext(r.Context(), "unhandled error", "err", err)
 		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
 	}
+}
+
+func (h *Handler) writeSession(w http.ResponseWriter, session Session) {
+
+	h.setRefreshCookie(w, session.RefreshToken, session.RefreshExpiresAt)
+	httpx.WriteJSON(
+		w,
+		http.StatusOK,
+		AuthResponse{
+			AccessToken: session.AccessToken,
+			TokenType:   "Bearer",
+			ExpiresIn:   session.AccessExpiresIn,
+			User:        NewUserResponse(session.User),
+		},
+	)
+}
+
+func (h *Handler) clearRefreshCookie(w http.ResponseWriter) {
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     h.cookie.Name,
+		Value:    "",
+		Path:     h.cookie.Path,
+		Expires:  time.Unix(0, 0),
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   h.cookie.Secure,
+		SameSite: http.SameSiteLaxMode,
+	})
 }
