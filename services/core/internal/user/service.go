@@ -278,3 +278,28 @@ func (s *Service) Refresh(ctx context.Context, rawToken string) (Session, error)
 		User:             u,
 	}, nil
 }
+
+func (s *Service) Logout(ctx context.Context, rawToken string) error {
+
+	if rawToken == "" {
+		return nil
+	}
+	tokenHash := HashToken(rawToken)
+	token, err := s.refresh.GetRefreshTokenByHash(
+		ctx,
+		tokenHash,
+	)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("logout: find refresh token: %w", err)
+	}
+
+	if err := s.refresh.RevokeFamily(ctx, token.FamilyID); err != nil {
+		return fmt.Errorf("logout: revoke token family: %w", err)
+	}
+
+	return nil
+}
