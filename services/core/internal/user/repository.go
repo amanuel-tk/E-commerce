@@ -282,3 +282,31 @@ func (r *Repository) RotateRefreshToken(ctx context.Context, oldHash []byte, nex
 
 	return nil
 }
+
+func (r *Repository) RevokeFamily(ctx context.Context, familyID uuid.UUID) error {
+
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin revoke transaction: %w", err)
+	}
+
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `
+        SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`, familyID.String())
+
+	if err != nil {
+		return fmt.Errorf("lock token family: %w", err)
+	}
+
+	_, err = tx.Exec(ctx, ` UPDATE refresh_tokens SET revoked_at = NOW() WHERE family_id = $1 AND revoked_at IS NULL `, familyID)
+
+	if err != nil {
+		return fmt.Errorf("revoke token family: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit revocation: %w", err)
+	}
+
+	return nil
+}
