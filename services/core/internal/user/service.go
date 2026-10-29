@@ -24,6 +24,7 @@ type RefreshTokenStore interface {
 	CreateRefreshToken(ctx context.Context, token *RefreshToken) error
 	GetRefreshTokenByHash(ctx context.Context, hash []byte) (RefreshToken, error)
 	RotateRefreshToken(ctx context.Context, oldHash []byte, next *RefreshToken) error
+	RevokeFamily(ctx context.Context, familyID uuid.UUID) error
 }
 
 type ServiceConfig struct {
