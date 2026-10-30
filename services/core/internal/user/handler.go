@@ -83,6 +83,24 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	h.writeSession(w, session)
 }
 
+func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
+
+	cookie, err := r.Cookie(h.cookie.Name)
+
+	if err == nil && cookie.Value != "" {
+
+		err = h.svc.Logout(r.Context(), cookie.Value)
+
+		if err != nil {
+			h.writeError(w, r, err)
+			return
+		}
+	}
+	h.clearRefreshCookie(w)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) setRefreshCookie(w http.ResponseWriter, value string, expires time.Time) {
 
 	http.SetCookie(w, &http.Cookie{
