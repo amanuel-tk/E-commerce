@@ -310,3 +310,18 @@ func (r *Repository) RevokeFamily(ctx context.Context, familyID uuid.UUID) error
 
 	return nil
 }
+
+func (r *Repository) UpdateProfile(ctx context.Context, id uuid.UUID, username *string, displayName *string) error {
+
+	tag, err := r.db.Exec(ctx, `UPDATE users SET username = COALESCE($2, username), display_name = COALESCE($3, display_name), updated_at = NOW() WHERE id = $1`, id, username, displayName)
+
+	if err != nil {
+		return fmt.Errorf("update user profile: %w", mapUniqueErr(err))
+	}
+
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+
+	return nil
+}
