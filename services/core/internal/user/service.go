@@ -18,6 +18,7 @@ type UserStore interface {
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByUsername(ctx context.Context, username string) (User, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
+	UpdateProfile(ctx context.Context, id uuid.UUID, username *string, displayName *string) error
 }
 
 type RefreshTokenStore interface {
@@ -302,4 +303,15 @@ func (s *Service) Logout(ctx context.Context, rawToken string) error {
 	}
 
 	return nil
+}
+
+func (s *Service) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
+
+	user, err := s.users.GetUserByID(ctx, id)
+
+	if err != nil {
+		return User{}, err
+	}
+
+	return user, nil
 }
