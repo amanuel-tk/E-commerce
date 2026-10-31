@@ -19,6 +19,7 @@ type Deps struct {
 	DB          *pgxpool.Pool
 	RDB         *redis.Client
 	UserHandler *user.Handler
+	UserAuth    func(http.Handler) http.Handler
 }
 
 func NewRouter(d Deps) http.Handler {
@@ -35,7 +36,7 @@ func NewRouter(d Deps) http.Handler {
 	r.Get("/healthz", healthHandler(d))
 
 	r.Route("/api/v1", func(r chi.Router) {
-		d.UserHandler.RegisterRoutes(r)
+		d.UserHandler.RegisterRoutes(r, d.UserAuth)
 	})
 
 	return r
