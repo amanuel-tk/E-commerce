@@ -134,6 +134,42 @@ func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, NewUserResponse(user))
 }
 
+func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
+
+	authUser, ok := AuthUserFrom(r.Context())
+
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req UpdateProfileRequest
+
+	if !httpx.DecodeJson(w, r, &req) {
+		return
+	}
+
+	updatedUser, err := h.svc.UpdateProfile(
+		r.Context(),
+		authUser.ID,
+		UpdateProfileParams{
+			Username:    req.Username,
+			DisplayName: req.DisplayName,
+		},
+	)
+
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	httpx.WriteJSON(
+		w,
+		http.StatusOK,
+		NewUserResponse(updatedUser),
+	)
+}
+
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var ve *ValidationError
 	switch {
