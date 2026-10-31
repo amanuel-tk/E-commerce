@@ -115,6 +115,25 @@ func (h *Handler) setRefreshCookie(w http.ResponseWriter, value string, expires 
 	})
 }
 
+func (h *Handler) Me(w http.ResponseWriter, r *http.Request) {
+
+	authUser, ok := AuthUserFrom(r.Context())
+
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	user, err := h.svc.GetUser(r.Context(), authUser.ID)
+
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, NewUserResponse(user))
+}
+
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var ve *ValidationError
 	switch {
