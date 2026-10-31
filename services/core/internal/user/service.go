@@ -44,6 +44,11 @@ type RegisterParams struct {
 	DisplayName string
 }
 
+type UpdateProfileParams struct {
+	Username    *string
+	DisplayName *string
+}
+
 type Session struct {
 	AccessToken      string
 	AccessExpiresIn  int
@@ -314,4 +319,45 @@ func (s *Service) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
 	}
 
 	return user, nil
+}
+
+func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, p UpdateProfileParams) (User, error) {
+
+	var username *string
+	var displayName *string
+
+	if p.Username != nil {
+
+		normalized, err := normalizeUsername(*p.Username)
+		if err != nil {
+			return User{}, err
+		}
+		username = &normalized
+	}
+
+	if p.DisplayName != nil {
+		normalized, err := normalizeDisplayName(*p.DisplayName)
+		if err != nil {
+			return User{}, err
+		}
+		displayName = &normalized
+	}
+
+	if username == nil && displayName == nil {
+		return s.users.GetUserByID(ctx, id)
+	}
+
+	err := s.users.UpdateProfile(ctx, id, username, displayName)
+
+	if err != nil {
+		return User{}, err
+	}
+
+	updatedUser, err := s.users.GetUserByID(ctx, id)
+
+	if err != nil {
+		return User{}, err
+	}
+
+	return updatedUser, nil
 }
