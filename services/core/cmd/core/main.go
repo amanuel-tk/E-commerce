@@ -101,6 +101,7 @@ func run() error {
 			DB:          db,
 			RDB:         rdb,
 			UserHandler: userHandler,
+			UserAuth:    user.Authenticate(tm),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
