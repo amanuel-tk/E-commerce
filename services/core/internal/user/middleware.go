@@ -66,3 +66,30 @@ func Authenticate(tm *TokenManager) func(http.Handler) http.Handler {
 		)
 	}
 }
+
+func RequireRole(requiredRole Role) func(http.Handler) http.Handler {
+
+	return func(next http.Handler) http.Handler {
+
+		return http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				authUser, ok := AuthUserFrom(r.Context())
+
+				if !ok {
+					httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+					return
+				}
+
+				for _, role := range authUser.Roles {
+
+					if role == requiredRole {
+						next.ServeHTTP(w, r)
+						return
+					}
+				}
+
+				httpx.WriteError(w, http.StatusForbidden, "forbidden")
+			},
+		)
+	}
+}
