@@ -170,6 +170,17 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 	)
 }
 
+func (h *Handler) AdminCheck(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{
+		"message": "admin access granted",
+	})
+
+}
+
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var ve *ValidationError
 	switch {
