@@ -219,10 +219,7 @@ func (s *Service) Refresh(ctx context.Context, rawToken string) (Session, error)
 		return Session{}, ErrInvalidToken
 	}
 	if err != nil {
-		return Session{}, fmt.Errorf(
-			"find refresh token: %w",
-			err,
-		)
+		return Session{}, fmt.Errorf("find refresh token: %w", err)
 	}
 	if oldToken.RevokedAt != nil || !s.now().Before(oldToken.ExpiresAt) {
 		return Session{}, ErrInvalidToken
