@@ -1,0 +1,15 @@
+package catalog
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func (h *Handler) RegisterRoutes(r chi.Router, authn func(http.Handler) http.Handler, requireAdmin func(http.Handler) http.Handler) {
+	r.Group(func(r chi.Router) {
+		r.Use(authn, requireAdmin)
+
+		r.Post("/admin/categories", h.CreateCategory)
+	})
+}
