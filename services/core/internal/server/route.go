@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/amanuel-tk/E-commerce/services/core/internal/catalog"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/httpx"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/user"
 	"github.com/go-chi/chi/v5"
@@ -19,6 +20,7 @@ type Deps struct {
 	DB          *pgxpool.Pool
 	RDB         *redis.Client
 	UserHandler *user.Handler
+	Catalog     *catalog.Handler
 	UserAuth    func(http.Handler) http.Handler
 }
 
@@ -37,6 +39,8 @@ func NewRouter(d Deps) http.Handler {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		d.UserHandler.RegisterRoutes(r, d.UserAuth)
+		d.Catalog.RegisterRoutes(r, d.UserAuth, user.RequireRole(user.RoleAdmin))
+
 	})
 
 	return r
