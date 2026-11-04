@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/amanuel-tk/E-commerce/services/core/internal/catalog"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/config"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/database"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/logger"
@@ -94,6 +95,10 @@ func run() error {
 		lg,
 	)
 
+	catalogRepo := catalog.NewRepository(db)
+	catalogSvc := catalog.NewService(catalogRepo)
+	catalogHandler := catalog.NewHandler(catalogSvc, lg)
+
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: server.NewRouter(server.Deps{
@@ -102,6 +107,7 @@ func run() error {
 			RDB:         rdb,
 			UserHandler: userHandler,
 			UserAuth:    user.Authenticate(tm),
+			Catalog:     catalogHandler,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
