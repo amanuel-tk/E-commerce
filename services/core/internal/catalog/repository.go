@@ -38,3 +38,39 @@ func mapCategoryErr(err error) error {
 
 	return err
 }
+
+func (r *Repository) CreateProduct(ctx context.Context, p *Product) error {
+	err := r.db.QueryRow(ctx, `	INSERT INTO products (
+			sku,
+			name,
+			description,
+			price_minor,
+			currency,
+			category_id,
+			status
+		) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, created_at, updated_at`, p.SKU, p.Name, p.Description, p.PriceMinor, p.Currency, p.CategoryID, string(p.Status)).Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt)
+
+	if err != nil {
+		return fmt.Errorf("insert product: %w", mapProductErr(err))
+	}
+
+	return nil
+}
+
+func mapProductErr(err error) error {
+	var pgErr *pgconn.PgError
+
+	if errors.As(err, &pgErr) {
+		switch {
+		case pgErr.Code == "23505" &&
+			pgErr.ConstraintName == "products_sku_key":
+			return ErrSkuTaken
+
+		case pgErr.Code == "23503" &&
+			pgErr.ConstraintName == "products_category_fk":
+			return ErrCategoryNotFound
+		}
+	}
+
+	return err
+}
