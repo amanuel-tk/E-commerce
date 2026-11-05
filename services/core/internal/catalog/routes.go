@@ -11,5 +11,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, authn func(http.Handler) http.Han
 		r.Use(authn, requireAdmin)
 
 		r.Post("/admin/categories", h.CreateCategory)
+		r.Post("/admin/products", h.CreateProduct)
 	})
 }
