@@ -5,23 +5,41 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/google/uuid"
 )
 
-type CategoryStore interface {
+type ProductStore interface {
+	CreateProduct(ctx context.Context, p *Product) error
 	CreateCategory(ctx context.Context, c *Category) error
 }
 
 type Service struct {
-	categories CategoryStore
+	categories ProductStore
+	products   ProductStore
 }
 
-func NewService(categories CategoryStore) *Service {
+func NewService(products ProductStore) *Service {
 	return &Service{
-		categories: categories,
+
+		products: products,
 	}
 }
 
+type CreateProductParams struct {
+	SKU         string
+	Name        string
+	Description string
+	PriceMinor  int64
+	Currency    string
+	CategoryID  uuid.UUID
+	Status      Status
+}
+
+const maxPriceMinor int64 = 100_000_000_000
+
 var slugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+var skuRe = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._-]{1,63}$`)
 
 func (s *Service) CreateCategory(ctx context.Context, name string, slug string) (Category, error) {
 	name = strings.TrimSpace(name)
@@ -38,9 +56,72 @@ func (s *Service) CreateCategory(ctx context.Context, name string, slug string) 
 
 	c := Category{Name: name, Slug: slug}
 
-	if err := s.categories.CreateCategory(ctx, &c); err != nil {
+	if err := s.products.CreateCategory(ctx, &c); err != nil {
 		return Category{}, err
 	}
 
 	return c, nil
+}
+
+func (s *Service) CreateProduct(ctx context.Context, params CreateProductParams) (Product, error) {
+	sku := strings.ToUpper(strings.TrimSpace(params.SKU))
+
+	if !skuRe.MatchString(sku) {
+		return Product{}, invalid("sku", "must be 2-64 characters using letters, digits, dots, dashes or underscores; must start with a letter or digit")
+	}
+
+	name := strings.TrimSpace(params.Name)
+
+	if n := utf8.RuneCountInString(name); n < 1 || n > 200 {
+		return Product{}, invalid("name", "must be 1-200 characters")
+	}
+
+	description := strings.TrimSpace(params.Description)
+
+	if utf8.RuneCountInString(description) > 5000 {
+		return Product{}, invalid("description", "must not exceed 5000 characters")
+	}
+
+	if params.PriceMinor < 0 || params.PriceMinor > maxPriceMinor {
+		return Product{}, invalid("price_minor", "must be between 0 and 100000000000")
+	}
+
+	currency := strings.ToUpper(strings.TrimSpace(params.Currency))
+
+	switch currency {
+	case "ETB", "USD":
+
+	default:
+		return Product{}, invalid("currency", "must be ETB or USD")
+	}
+
+	if params.CategoryID == uuid.Nil {
+		return Product{}, invalid("category_id", "must not be an empty UUID")
+	}
+
+	status := params.Status
+
+	if status == "" {
+		status = StatusDraft
+	}
+
+	if !status.Valid() {
+		return Product{}, invalid("status", "must be draft, active or archived")
+	}
+
+	p := Product{
+		SKU:         sku,
+		Name:        name,
+		Description: description,
+		PriceMinor:  params.PriceMinor,
+		Currency:    currency,
+		CategoryID:  params.CategoryID,
+		Status:      status,
+	}
+
+	if err := s.products.CreateProduct(ctx, &p); err != nil {
+		return Product{}, err
+	}
+
+	return p, nil
 }
