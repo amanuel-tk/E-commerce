@@ -6,7 +6,7 @@ type CreateProductRequest struct {
 	SKU         string `json:"sku"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	PriceMinor  int64  `json:"price_minor"`
+	PriceMinor  *int64 `json:"price_minor"`
 	Currency    string `json:"currency"`
 	CategoryID  string `json:"category_id"`
 	Status      string `json:"status"`
@@ -66,5 +66,20 @@ func NewCategoryResponse(c Category) CategoryResponse {
 		ID:   c.ID.String(),
 		Name: c.Name,
 		Slug: c.Slug,
+	}
+}
+
+func NewProductResponse(p Product) ProductResponse {
+	return ProductResponse{
+		ID:          p.ID.String(),
+		SKU:         p.SKU,
+		Name:        p.Name,
+		Description: p.Description,
+		PriceMinor:  p.PriceMinor,
+		Currency:    p.Currency,
+		CategoryID:  p.CategoryID.String(),
+		Status:      string(p.Status),
+		CreatedAt:   p.CreatedAt,
+		UpdatedAt:   p.UpdatedAt,
 	}
 }
