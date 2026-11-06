@@ -74,3 +74,29 @@ func mapProductErr(err error) error {
 
 	return err
 }
+
+func (r *Repository) ListCategories(ctx context.Context) ([]Category, error) {
+	rows, err := r.db.Query(ctx, `SELECT id, name, slug, created_at, updated_at FROM categories ORDER BY name, id`)
+	if err != nil {
+		return nil, fmt.Errorf("list categories: %w", err)
+	}
+	defer rows.Close()
+
+	categories := make([]Category, 0)
+
+	for rows.Next() {
+		var c Category
+
+		if err := rows.Scan(&c.ID, &c.Name, &c.Slug, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("scan category: %w", err)
+		}
+
+		categories = append(categories, c)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate categories: %w", err)
+	}
+
+	return categories, nil
+}
