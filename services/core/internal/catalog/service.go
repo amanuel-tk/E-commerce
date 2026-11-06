@@ -12,6 +12,7 @@ import (
 type ProductStore interface {
 	CreateProduct(ctx context.Context, p *Product) error
 	CreateCategory(ctx context.Context, c *Category) error
+	ListCategories(ctx context.Context) ([]Category, error)
 }
 
 type Service struct {
@@ -124,4 +125,10 @@ func (s *Service) CreateProduct(ctx context.Context, params CreateProductParams)
 	}
 
 	return p, nil
+}
+
+func (s *Service) ListCategories(
+	ctx context.Context,
+) ([]Category, error) {
+	return s.products.ListCategories(ctx)
 }
