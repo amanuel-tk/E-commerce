@@ -7,6 +7,7 @@ import (
 )
 
 func (h *Handler) RegisterRoutes(r chi.Router, authn func(http.Handler) http.Handler, requireAdmin func(http.Handler) http.Handler) {
+	r.Get("/categories", h.ListCategories)
 	r.Group(func(r chi.Router) {
 		r.Use(authn, requireAdmin)
 
