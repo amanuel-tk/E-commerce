@@ -82,6 +82,16 @@ func (h *Handler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, NewProductResponse(p))
 }
 
+func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
+	categories, err := h.svc.ListCategories(r.Context())
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, NewCategoryListResponse(categories))
+}
+
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var validationErr *ValidationError
 
