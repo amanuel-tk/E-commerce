@@ -58,7 +58,7 @@ type CategoryResponse struct {
 }
 
 type CategoryListResponse struct {
-	Items []CategoryResponse `json:"items"`
+	Items []CategoryResponse `json:"categories"`
 }
 
 func NewCategoryResponse(c Category) CategoryResponse {
@@ -81,5 +81,17 @@ func NewProductResponse(p Product) ProductResponse {
 		Status:      string(p.Status),
 		CreatedAt:   p.CreatedAt,
 		UpdatedAt:   p.UpdatedAt,
+	}
+}
+
+func NewCategoryListResponse(categories []Category) CategoryListResponse {
+	items := make([]CategoryResponse, 0, len(categories))
+
+	for _, c := range categories {
+		items = append(items, NewCategoryResponse(c))
+	}
+
+	return CategoryListResponse{
+		Items: items,
 	}
 }
