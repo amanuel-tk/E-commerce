@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -99,4 +101,29 @@ func (r *Repository) ListCategories(ctx context.Context) ([]Category, error) {
 	}
 
 	return categories, nil
+}
+
+func (r *Repository) UpdateCategory(ctx context.Context, id uuid.UUID, name, slug *string) (Category, error) {
+	var c Category
+
+	err := r.db.QueryRow(ctx, ` UPDATE categories SET name = COALESCE($2, name), slug = COALESCE($3, slug), updated_at = now() WHERE id = $1 RETURNING id, name, slug, created_at, updated_at`, id, name, slug).Scan(
+		&c.ID,
+		&c.Name,
+		&c.Slug,
+		&c.CreatedAt,
+		&c.UpdatedAt,
+	)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Category{}, ErrNotFound
+	}
+
+	if err != nil {
+		return Category{}, fmt.Errorf(
+			"update category: %w",
+			mapCategoryErr(err),
+		)
+	}
+
+	return c, nil
 }
