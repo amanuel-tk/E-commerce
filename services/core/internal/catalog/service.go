@@ -13,6 +13,7 @@ type ProductStore interface {
 	CreateProduct(ctx context.Context, p *Product) error
 	CreateCategory(ctx context.Context, c *Category) error
 	ListCategories(ctx context.Context) ([]Category, error)
+	UpdateCategory(ctx context.Context, id uuid.UUID, name, slug *string) (Category, error)
 }
 
 type Service struct {
@@ -127,8 +128,40 @@ func (s *Service) CreateProduct(ctx context.Context, params CreateProductParams)
 	return p, nil
 }
 
-func (s *Service) ListCategories(
-	ctx context.Context,
-) ([]Category, error) {
+func (s *Service) ListCategories(ctx context.Context) ([]Category, error) {
 	return s.products.ListCategories(ctx)
+}
+
+func (s *Service) UpdateCategory(ctx context.Context, id uuid.UUID, name, slug *string) (Category, error) {
+	if id == uuid.Nil {
+		return Category{}, invalid("id", "must not be an empty UUID")
+	}
+
+	if name == nil && slug == nil {
+		return Category{}, invalid("body", "provide at least one field to update")
+	}
+
+	var normalizedName, normalizedSlug *string
+
+	if name != nil {
+		value := strings.TrimSpace(*name)
+
+		if n := utf8.RuneCountInString(value); n < 1 || n > 100 {
+			return Category{}, invalid("name", "must be 1-100 characters")
+		}
+
+		normalizedName = &value
+	}
+
+	if slug != nil {
+		value := strings.ToLower(strings.TrimSpace(*slug))
+
+		if len(value) > 100 || !slugRe.MatchString(value) {
+			return Category{}, invalid("slug", "must be 1-100 characters using letters, digits and single separating dashes")
+		}
+
+		normalizedSlug = &value
+	}
+
+	return s.products.UpdateCategory(ctx, id, normalizedName, normalizedSlug)
 }
