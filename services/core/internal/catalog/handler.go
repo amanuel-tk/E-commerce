@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/amanuel-tk/E-commerce/services/core/internal/httpx"
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
 
@@ -90,6 +91,28 @@ func (h *Handler) ListCategories(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteJSON(w, http.StatusOK, NewCategoryListResponse(categories))
+}
+
+func (h *Handler) UpdateCategory(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		h.writeError(w, r, invalid("id", "must be a valid UUID"))
+		return
+	}
+
+	var req UpdateCategoryRequest
+
+	if !httpx.DecodeJson(w, r, &req) {
+		return
+	}
+
+	c, err := h.svc.UpdateCategory(r.Context(), id, req.Name, req.Slug)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, NewCategoryResponse(c))
 }
 
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
