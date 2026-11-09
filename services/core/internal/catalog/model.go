@@ -32,6 +32,7 @@ type Category struct {
 
 type Product struct {
 	ID          uuid.UUID
+	OwnerID     *uuid.UUID
 	SKU         string
 	Name        string
 	Description string
@@ -58,6 +59,7 @@ func (p ProductPatch) IsEmpty() bool {
 }
 
 type ListFilter struct {
+	OwnerID      *uuid.UUID
 	CategorySlug string
 	Status       Status
 	Limit        int
