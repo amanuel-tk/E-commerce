@@ -14,11 +14,11 @@ type ProductStore interface {
 	CreateCategory(ctx context.Context, c *Category) error
 	ListCategories(ctx context.Context) ([]Category, error)
 	UpdateCategory(ctx context.Context, id uuid.UUID, name, slug *string) (Category, error)
+	ListProducts(ctx context.Context, filter ListFilter) ([]Product, int, error)
 }
 
 type Service struct {
-	categories ProductStore
-	products   ProductStore
+	products ProductStore
 }
 
 func NewService(products ProductStore) *Service {
@@ -29,6 +29,7 @@ func NewService(products ProductStore) *Service {
 }
 
 type CreateProductParams struct {
+	OwnerID     uuid.UUID
 	SKU         string
 	Name        string
 	Description string
@@ -42,6 +43,18 @@ const maxPriceMinor int64 = 100_000_000_000
 
 var slugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 var skuRe = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._-]{1,63}$`)
+
+type ListParams struct {
+	CategorySlug string
+	Status       Status
+	Limit        int
+	Offset       int
+}
+
+const (
+	defaultLimit = 20
+	maxLimit     = 50
+)
 
 func (s *Service) CreateCategory(ctx context.Context, name string, slug string) (Category, error) {
 	name = strings.TrimSpace(name)
@@ -66,6 +79,9 @@ func (s *Service) CreateCategory(ctx context.Context, name string, slug string) 
 }
 
 func (s *Service) CreateProduct(ctx context.Context, params CreateProductParams) (Product, error) {
+	if params.OwnerID == uuid.Nil {
+		return Product{}, invalid("owner_id", "is required")
+	}
 	sku := strings.ToUpper(strings.TrimSpace(params.SKU))
 
 	if !skuRe.MatchString(sku) {
@@ -112,6 +128,7 @@ func (s *Service) CreateProduct(ctx context.Context, params CreateProductParams)
 	}
 
 	p := Product{
+		OwnerID:     &params.OwnerID,
 		SKU:         sku,
 		Name:        name,
 		Description: description,
@@ -164,4 +181,77 @@ func (s *Service) UpdateCategory(ctx context.Context, id uuid.UUID, name, slug *
 	}
 
 	return s.products.UpdateCategory(ctx, id, normalizedName, normalizedSlug)
+}
+
+func (s *Service) ListPublicProducts(ctx context.Context, params ListParams) (ProductPage, error) {
+
+	params.Status = StatusActive
+	return s.listProducts(ctx, params, nil)
+}
+
+func (s *Service) ListAllProducts(ctx context.Context, params ListParams) (ProductPage, error) {
+	params.Status = Status(
+		strings.ToLower(strings.TrimSpace(string(params.Status))),
+	)
+
+	if params.Status != "" && !params.Status.Valid() {
+		return ProductPage{}, invalid("status", "must be draft, active or archived")
+	}
+
+	return s.listProducts(ctx, params, nil)
+}
+
+func (s *Service) ListMyProducts(ctx context.Context, ownerID uuid.UUID, params ListParams) (ProductPage, error) {
+	if ownerID == uuid.Nil {
+		return ProductPage{}, invalid("owner_id", "is required")
+	}
+
+	params.Status = Status(
+		strings.ToLower(strings.TrimSpace(string(params.Status))),
+	)
+
+	if params.Status != "" && !params.Status.Valid() {
+		return ProductPage{}, invalid("status", "must be draft, active or archived")
+	}
+
+	return s.listProducts(ctx, params, &ownerID)
+}
+
+func (s *Service) listProducts(ctx context.Context, params ListParams, ownerID *uuid.UUID) (ProductPage, error) {
+	if params.Limit == 0 {
+		params.Limit = defaultLimit
+	}
+
+	if params.Limit < 1 || params.Limit > maxLimit {
+		return ProductPage{}, invalid("limit", "must be between 1 and 50")
+	}
+
+	if params.Offset < 0 {
+		return ProductPage{}, invalid("offset", "must be zero or greater")
+	}
+
+	categorySlug := strings.ToLower(
+		strings.TrimSpace(params.CategorySlug),
+	)
+
+	if categorySlug != "" {
+		if len(categorySlug) > 100 || !slugRe.MatchString(categorySlug) {
+			return ProductPage{}, invalid("category", "must be a valid category slug")
+		}
+	}
+
+	items, total, err := s.products.ListProducts(
+		ctx,
+		ListFilter{OwnerID: ownerID, CategorySlug: categorySlug, Status: params.Status, Limit: params.Limit, Offset: params.Offset},
+	)
+	if err != nil {
+		return ProductPage{}, err
+	}
+
+	return ProductPage{
+		Items:  items,
+		Total:  total,
+		Limit:  params.Limit,
+		Offset: params.Offset,
+	}, nil
 }
