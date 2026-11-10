@@ -43,6 +43,7 @@ func mapCategoryErr(err error) error {
 
 func (r *Repository) CreateProduct(ctx context.Context, p *Product) error {
 	err := r.db.QueryRow(ctx, `	INSERT INTO products (
+			owner_id,
 			sku,
 			name,
 			description,
@@ -50,7 +51,7 @@ func (r *Repository) CreateProduct(ctx context.Context, p *Product) error {
 			currency,
 			category_id,
 			status
-		) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id, created_at, updated_at`, p.SKU, p.Name, p.Description, p.PriceMinor, p.Currency, p.CategoryID, string(p.Status)).Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt)
+		) VALUES ($1, $2, $3, $4, $5, $6, $7,$8) RETURNING id, created_at, updated_at`, p.OwnerID, p.SKU, p.Name, p.Description, p.PriceMinor, p.Currency, p.CategoryID, string(p.Status)).Scan(&p.ID, &p.CreatedAt, &p.UpdatedAt)
 
 	if err != nil {
 		return fmt.Errorf("insert product: %w", mapProductErr(err))
@@ -126,4 +127,66 @@ func (r *Repository) UpdateCategory(ctx context.Context, id uuid.UUID, name, slu
 	}
 
 	return c, nil
+}
+
+const productCols = `p.id, p.owner_id, p.sku, p.name, p.description, p.price_minor, p.currency, p.category_id, p.status, p.created_at, p.updated_at`
+
+func scanProduct(row pgx.Row) (Product, error) {
+	var p Product
+	var status string
+
+	err := row.Scan(&p.ID, &p.OwnerID, &p.SKU, &p.Name, &p.Description, &p.PriceMinor, &p.Currency, &p.CategoryID, &status, &p.CreatedAt, &p.UpdatedAt)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Product{}, ErrNotFound
+	}
+
+	if err != nil {
+		return Product{}, fmt.Errorf("scan product: %w", err)
+	}
+
+	p.Status = Status(status)
+
+	return p, nil
+}
+
+func (r *Repository) ListProducts(ctx context.Context, filter ListFilter) ([]Product, int, error) {
+	const fromAndWhere = ` FROM products p JOIN categories c ON c.id = p.category_id WHERE ($1::text = '' OR p.status = $1) AND ($2::text = '' OR c.slug = $2) AND ($3::uuid IS NULL OR p.owner_id = $3) `
+
+	var total int
+
+	err := r.db.QueryRow(ctx, `SELECT count(*)`+fromAndWhere, string(filter.Status), filter.CategorySlug, filter.OwnerID).Scan(&total)
+	if err != nil {
+		return nil, 0, fmt.Errorf("count products: %w", err)
+	}
+
+	rows, err := r.db.Query(
+		ctx,
+		`SELECT `+productCols+fromAndWhere+` ORDER BY p.created_at DESC, p.id DESC LIMIT $4 OFFSET $5 `,
+		string(filter.Status),
+		filter.CategorySlug,
+		filter.OwnerID,
+		filter.Limit,
+		filter.Offset,
+	)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list products: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]Product, 0)
+
+	for rows.Next() {
+		p, err := scanProduct(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, p)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate products: %w", err)
+	}
+
+	return items, total, nil
 }
