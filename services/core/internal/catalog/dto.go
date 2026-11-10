@@ -1,6 +1,10 @@
 package catalog
 
-import "time"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 type CreateProductRequest struct {
 	SKU         string `json:"sku"`
@@ -32,16 +36,17 @@ type UpdateCategoryRequest struct {
 }
 
 type ProductResponse struct {
-	ID          string    `json:"id"`
-	SKU         string    `json:"sku"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	PriceMinor  int64     `json:"price_minor"`
-	Currency    string    `json:"currency"`
-	CategoryID  string    `json:"category_id"`
-	Status      string    `json:"status"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string     `json:"id"`
+	OwnerID     *uuid.UUID `json:"owner_id"`
+	SKU         string     `json:"sku"`
+	Name        string     `json:"name"`
+	Description string     `json:"description"`
+	PriceMinor  int64      `json:"price_minor"`
+	Currency    string     `json:"currency"`
+	CategoryID  string     `json:"category_id"`
+	Status      string     `json:"status"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
 type ProductListResponse struct {
@@ -72,6 +77,7 @@ func NewCategoryResponse(c Category) CategoryResponse {
 func NewProductResponse(p Product) ProductResponse {
 	return ProductResponse{
 		ID:          p.ID.String(),
+		OwnerID:     p.OwnerID,
 		SKU:         p.SKU,
 		Name:        p.Name,
 		Description: p.Description,
@@ -93,5 +99,20 @@ func NewCategoryListResponse(categories []Category) CategoryListResponse {
 
 	return CategoryListResponse{
 		Items: items,
+	}
+}
+
+func NewProductListResponse(page ProductPage) ProductListResponse {
+	items := make([]ProductResponse, 0, len(page.Items))
+
+	for _, p := range page.Items {
+		items = append(items, NewProductResponse(p))
+	}
+
+	return ProductListResponse{
+		Items:  items,
+		Total:  page.Total,
+		Limit:  page.Limit,
+		Offset: page.Offset,
 	}
 }
