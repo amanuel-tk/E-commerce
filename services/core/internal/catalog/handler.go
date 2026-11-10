@@ -4,9 +4,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/amanuel-tk/E-commerce/services/core/internal/httpx"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/user"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -46,6 +48,13 @@ func (h *Handler) CreateCategory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CreateProduct(w http.ResponseWriter, r *http.Request) {
+
+	authUser, ok := user.AuthUserFrom(r.Context())
+	if !ok || authUser.ID == uuid.Nil {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
 	var req CreateProductRequest
 
 	if !httpx.DecodeJson(w, r, &req) {
@@ -66,6 +75,7 @@ func (h *Handler) CreateProduct(w http.ResponseWriter, r *http.Request) {
 	p, err := h.svc.CreateProduct(
 		r.Context(),
 		CreateProductParams{
+			OwnerID:     authUser.ID,
 			SKU:         req.SKU,
 			Name:        req.Name,
 			Description: req.Description,
@@ -113,6 +123,96 @@ func (h *Handler) UpdateCategory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteJSON(w, http.StatusOK, NewCategoryResponse(c))
+}
+
+func (h *Handler) ListProducts(w http.ResponseWriter, r *http.Request) {
+	params, err := listParams(r)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	page, err := h.svc.ListPublicProducts(r.Context(), params)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, NewProductListResponse(page))
+}
+
+func (h *Handler) AdminListProducts(w http.ResponseWriter, r *http.Request) {
+	params, err := listParams(r)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	page, err := h.svc.ListAllProducts(r.Context(), params)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, NewProductListResponse(page))
+}
+
+func (h *Handler) ListMyProducts(w http.ResponseWriter, r *http.Request) {
+	authUser, ok := user.AuthUserFrom(r.Context())
+	if !ok || authUser.ID == uuid.Nil {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	params, err := listParams(r)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	page, err := h.svc.ListMyProducts(r.Context(), authUser.ID, params)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, NewProductListResponse(page))
+}
+
+func listParams(r *http.Request) (ListParams, error) {
+	query := r.URL.Query()
+
+	params := ListParams{
+		CategorySlug: query.Get("category"),
+		Status:       Status(query.Get("status")),
+	}
+
+	var err error
+
+	params.Limit, err = intParam(query.Get("limit"), "limit")
+	if err != nil {
+		return ListParams{}, err
+	}
+
+	params.Offset, err = intParam(query.Get("offset"), "offset")
+	if err != nil {
+		return ListParams{}, err
+	}
+
+	return params, nil
+}
+
+func intParam(raw, field string) (int, error) {
+	if raw == "" {
+		return 0, nil
+	}
+
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, invalid(field, "must be a whole number")
+	}
+
+	return value, nil
 }
 
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
