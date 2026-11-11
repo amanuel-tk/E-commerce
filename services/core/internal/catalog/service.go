@@ -15,6 +15,7 @@ type ProductStore interface {
 	ListCategories(ctx context.Context) ([]Category, error)
 	UpdateCategory(ctx context.Context, id uuid.UUID, name, slug *string) (Category, error)
 	ListProducts(ctx context.Context, filter ListFilter) ([]Product, int, error)
+	UpdateProduct(ctx context.Context, id uuid.UUID, actorID uuid.UUID, isAdmin bool, patch ProductPatch) (Product, error)
 }
 
 type Service struct {
@@ -254,4 +255,75 @@ func (s *Service) listProducts(ctx context.Context, params ListParams, ownerID *
 		Limit:  params.Limit,
 		Offset: params.Offset,
 	}, nil
+}
+
+func (s *Service) UpdateProduct(ctx context.Context, id uuid.UUID, actorID uuid.UUID, isAdmin bool, patch ProductPatch) (Product, error) {
+	if actorID == uuid.Nil {
+		return Product{}, invalid("actor_id", "is required")
+	}
+
+	if id == uuid.Nil {
+		return Product{}, invalid("id", "must not be an empty UUID")
+	}
+
+	if patch.IsEmpty() {
+		return Product{}, invalid("body", "provide at least one field to update")
+	}
+
+	if patch.Name != nil {
+		value := strings.TrimSpace(*patch.Name)
+
+		if n := utf8.RuneCountInString(value); n < 1 || n > 200 {
+			return Product{}, invalid("name", "must be 1-200 characters")
+		}
+
+		patch.Name = &value
+	}
+
+	if patch.Description != nil {
+		value := strings.TrimSpace(*patch.Description)
+
+		if utf8.RuneCountInString(value) > 5000 {
+			return Product{}, invalid("description", "must not exceed 5000 characters")
+		}
+
+		patch.Description = &value
+	}
+
+	if patch.PriceMinor != nil {
+		if *patch.PriceMinor < 0 || *patch.PriceMinor > maxPriceMinor {
+			return Product{}, invalid("price_minor", "must be between 0 and 100000000000")
+		}
+	}
+
+	if patch.Currency != nil {
+		value := strings.ToUpper(strings.TrimSpace(*patch.Currency))
+
+		switch value {
+		case "ETB", "USD":
+
+		default:
+			return Product{}, invalid("currency", "must be ETB or USD")
+		}
+
+		patch.Currency = &value
+	}
+
+	if patch.CategoryID != nil && *patch.CategoryID == uuid.Nil {
+		return Product{}, invalid("category_id", "must not be an empty UUID")
+	}
+
+	if patch.Status != nil {
+		value := Status(
+			strings.ToLower(strings.TrimSpace(string(*patch.Status))),
+		)
+
+		if !value.Valid() {
+			return Product{}, invalid("status", "must be draft, active or archived")
+		}
+
+		patch.Status = &value
+	}
+
+	return s.products.UpdateProduct(ctx, id, actorID, isAdmin, patch)
 }
