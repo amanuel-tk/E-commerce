@@ -215,6 +215,66 @@ func intParam(raw, field string) (int, error) {
 	return value, nil
 }
 
+func (h *Handler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
+	authUser, ok := user.AuthUserFrom(r.Context())
+	if !ok || authUser.ID == uuid.Nil {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		h.writeError(w, r, invalid("id", "must be a valid UUID"))
+		return
+	}
+
+	var req UpdateProductRequest
+
+	if !httpx.DecodeJson(w, r, &req) {
+		return
+	}
+
+	patch := ProductPatch{
+		Name:        req.Name,
+		Description: req.Description,
+		PriceMinor:  req.PriceMinor,
+		Currency:    req.Currency,
+	}
+
+	if req.CategoryID != nil {
+		categoryID, err := uuid.Parse(
+			strings.TrimSpace(*req.CategoryID),
+		)
+		if err != nil {
+			h.writeError(w, r, invalid("category_id", "must be a valid UUID"))
+			return
+		}
+		patch.CategoryID = &categoryID
+	}
+
+	if req.Status != nil {
+		status := Status(*req.Status)
+		patch.Status = &status
+	}
+
+	isAdmin := false
+
+	for _, role := range authUser.Roles {
+		if role == user.RoleAdmin {
+			isAdmin = true
+			break
+		}
+	}
+
+	p, err := h.svc.UpdateProduct(r.Context(), id, authUser.ID, isAdmin, patch)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, NewProductResponse(p))
+}
+
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var validationErr *ValidationError
 
@@ -230,6 +290,9 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 
 	case errors.Is(err, ErrCategoryTaken):
 		httpx.WriteError(w, http.StatusConflict, ErrCategoryTaken.Error())
+
+	case errors.Is(err, ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "not found")
 
 	default:
 		h.log.ErrorContext(r.Context(), "catalog request failed", "err", err)
