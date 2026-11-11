@@ -18,7 +18,7 @@ func (h *Handler) RegisterRoutes(r chi.Router, authn func(http.Handler) http.Han
 		r.Patch("/admin/categories/{id}", h.UpdateCategory)
 
 		r.Get("/admin/products", h.AdminListProducts)
-
+		r.Patch("/admin/products/{id}", h.UpdateProduct)
 	})
 
 	r.Group(func(r chi.Router) {
@@ -26,5 +26,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, authn func(http.Handler) http.Han
 
 		r.Post("/products", h.CreateProduct)
 		r.Get("/me/products", h.ListMyProducts)
+		r.Patch("/products/{id}", h.UpdateProduct)
 	})
 }
