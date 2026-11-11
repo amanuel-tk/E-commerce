@@ -190,3 +190,43 @@ func (r *Repository) ListProducts(ctx context.Context, filter ListFilter) ([]Pro
 
 	return items, total, nil
 }
+
+func (r *Repository) UpdateProduct(ctx context.Context, id uuid.UUID, actorID uuid.UUID, isAdmin bool, patch ProductPatch) (Product, error) {
+	var status *string
+
+	if patch.Status != nil {
+		value := string(*patch.Status)
+		status = &value
+	}
+
+	p, err := scanProduct(
+		r.db.QueryRow(ctx, `
+			UPDATE products AS p
+			SET name = COALESCE($2, p.name),
+			    description = COALESCE($3, p.description),
+			    price_minor = COALESCE($4, p.price_minor),
+			    currency = COALESCE($5, p.currency),
+			    category_id = COALESCE($6, p.category_id),
+			    status = COALESCE($7, p.status),
+			    updated_at = now()
+			WHERE p.id = $1
+			  AND (p.owner_id = $8 OR $9::boolean)
+			RETURNING `+productCols,
+			id,
+			patch.Name,
+			patch.Description,
+			patch.PriceMinor,
+			patch.Currency,
+			patch.CategoryID,
+			status,
+			actorID,
+			isAdmin,
+		),
+	)
+
+	if err != nil {
+		return Product{}, fmt.Errorf("update product: %w", mapProductErr(err))
+	}
+
+	return p, nil
+}
