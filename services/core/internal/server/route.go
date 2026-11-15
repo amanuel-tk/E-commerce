@@ -8,6 +8,7 @@ import (
 
 	"github.com/amanuel-tk/E-commerce/services/core/internal/catalog"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/httpx"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/inventory"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/user"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -22,6 +23,7 @@ type Deps struct {
 	UserHandler *user.Handler
 	Catalog     *catalog.Handler
 	UserAuth    func(http.Handler) http.Handler
+	Inventory   *inventory.Handler
 }
 
 func NewRouter(d Deps) http.Handler {
@@ -40,6 +42,7 @@ func NewRouter(d Deps) http.Handler {
 	r.Route("/api/v1", func(r chi.Router) {
 		d.UserHandler.RegisterRoutes(r, d.UserAuth)
 		d.Catalog.RegisterRoutes(r, d.UserAuth, user.RequireRole(user.RoleAdmin))
+		d.Inventory.RegisterRoutes(r, d.UserAuth)
 
 	})
 
