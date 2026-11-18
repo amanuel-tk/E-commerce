@@ -69,6 +69,41 @@ func (h *Handler) SetStock(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, NewStockResponse(stock))
 }
 
+func (h *Handler) GetStock(w http.ResponseWriter, r *http.Request) {
+	authUser, ok := user.AuthUserFrom(r.Context())
+	if !ok || authUser.ID == uuid.Nil {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	productID, err := uuid.Parse(
+		chi.URLParam(r, "product_id"),
+	)
+	if err != nil || productID == uuid.Nil {
+		h.writeError(w, r, invalid("product_id", "must be a valid nonzero UUID"))
+		return
+	}
+
+	actor := Actor{
+		ID: authUser.ID,
+	}
+
+	for _, role := range authUser.Roles {
+		if role == user.RoleAdmin {
+			actor.IsAdmin = true
+			break
+		}
+	}
+
+	stock, err := h.svc.GetStock(r.Context(), actor, productID)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, NewStockResponse(stock))
+}
+
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var validationErr *ValidationError
 
