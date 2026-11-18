@@ -11,5 +11,6 @@ func (h *Handler) RegisterRoutes(r chi.Router, authn func(http.Handler) http.Han
 		r.Use(authn)
 
 		r.Put("/stock/{product_id}", h.SetStock)
+		r.Get("/stock/{product_id}", h.GetStock)
 	})
 }
