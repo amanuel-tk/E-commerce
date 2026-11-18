@@ -8,6 +8,7 @@ import (
 
 type Store interface {
 	SetStock(ctx context.Context, productID uuid.UUID, actorID uuid.UUID, isAdmin bool, onHand int) (Stock, error)
+	GetStock(ctx context.Context, productID uuid.UUID, actorID uuid.UUID, isAdmin bool) (Stock, error)
 }
 
 type Service struct {
@@ -36,4 +37,16 @@ func (s *Service) SetStock(ctx context.Context, actor Actor, productID uuid.UUID
 	}
 
 	return s.store.SetStock(ctx, productID, actor.ID, actor.IsAdmin, onHand)
+}
+
+func (s *Service) GetStock(ctx context.Context, actor Actor, productID uuid.UUID) (Stock, error) {
+	if actor.ID == uuid.Nil {
+		return Stock{}, invalid("actor_id", "is required")
+	}
+
+	if productID == uuid.Nil {
+		return Stock{}, invalid("product_id", "is required")
+	}
+
+	return s.store.GetStock(ctx, productID, actor.ID, actor.IsAdmin)
 }
