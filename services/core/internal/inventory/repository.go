@@ -66,3 +66,21 @@ func (r *Repository) SetStock(ctx context.Context, productID uuid.UUID, actorID 
 
 	return stock, nil
 }
+
+func (r *Repository) GetStock(ctx context.Context, productID uuid.UUID, actorID uuid.UUID, isAdmin bool) (Stock, error) {
+	return scanStock(
+		r.db.QueryRow(ctx, `
+			SELECT
+				s.product_id,
+				s.on_hand,
+				s.reserved,
+				s.updated_at
+			FROM stock_items s
+			JOIN products p ON p.id = s.product_id
+			WHERE p.id = $1
+			  AND (
+			      p.owner_id = $2
+			      OR $3::boolean
+			  )
+		`, productID, actorID, isAdmin))
+}
