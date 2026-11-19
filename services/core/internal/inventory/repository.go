@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -83,4 +84,126 @@ func (r *Repository) GetStock(ctx context.Context, productID uuid.UUID, actorID 
 			      OR $3::boolean
 			  )
 		`, productID, actorID, isAdmin))
+}
+
+func rollback(ctx context.Context, tx pgx.Tx) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+
+	_ = tx.Rollback(cleanupCtx)
+}
+
+func (r *Repository) Reserve(ctx context.Context, orderID uuid.UUID, items []Item, ttl time.Duration) (Reservation, bool, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return Reservation{}, false, fmt.Errorf("begin reservation: %w", err)
+	}
+	defer rollback(ctx, tx)
+
+	reservation := Reservation{OrderID: orderID, Status: StatusHeld}
+
+	err = tx.QueryRow(ctx, `
+		INSERT INTO reservations (order_id,status,expires_at)
+		VALUES ($1,'held',now() + make_interval(secs => $2::float8))
+		ON CONFLICT (order_id) DO NOTHING
+		RETURNING id, expires_at, created_at
+	`, orderID, ttl.Seconds()).Scan(&reservation.ID, &reservation.ExpiresAt, &reservation.CreatedAt)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		var status string
+
+		err = tx.QueryRow(ctx, `SELECT id, status, expires_at, created_at FROM reservations WHERE order_id = $1 FOR UPDATE`, orderID).Scan(
+			&reservation.ID,
+			&status,
+			&reservation.ExpiresAt,
+			&reservation.CreatedAt,
+		)
+
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Reservation{}, false, ErrReservationNotFound
+		}
+
+		if err != nil {
+			return Reservation{}, false, fmt.Errorf("get existing reservation: %w", err)
+		}
+
+		reservation.Status = ReservationStatus(status)
+
+		reservation.Items, err = getItems(ctx, tx, reservation.ID)
+		if err != nil {
+			return Reservation{}, false, err
+		}
+
+		if err := tx.Commit(ctx); err != nil {
+			return Reservation{}, false, fmt.Errorf("finish reservation lookup: %w", err)
+		}
+
+		return reservation, false, nil
+	}
+
+	if err != nil {
+		return Reservation{}, false, fmt.Errorf("insert reservation: %w", err)
+	}
+
+	sorted := sortedByProduct(items)
+	short := make([]uuid.UUID, 0)
+
+	for _, item := range sorted {
+		tag, err := tx.Exec(ctx, `UPDATE stock_items SET reserved = reserved + $2, updated_at = now() WHERE product_id = $1 AND on_hand - reserved >= $2`, item.ProductID, item.Quantity)
+
+		if err != nil {
+			return Reservation{}, false, fmt.Errorf("reserve product %s: %w", item.ProductID, err)
+		}
+
+		if tag.RowsAffected() == 0 {
+			short = append(short, item.ProductID)
+		}
+	}
+
+	if len(short) > 0 {
+		return Reservation{}, false, &InsufficientStockError{ProductIDs: short}
+	}
+
+	for _, item := range sorted {
+		_, err := tx.Exec(ctx, `INSERT INTO reservation_items (reservation_id,product_id,quantity)VALUES ($1, $2, $3)`, reservation.ID, item.ProductID, item.Quantity)
+
+		if err != nil {
+			return Reservation{}, false, fmt.Errorf("insert reservation item: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Reservation{}, false, fmt.Errorf("commit reservation: %w", err)
+	}
+
+	reservation.Items = sorted
+
+	return reservation, true, nil
+}
+
+func getItems(ctx context.Context, tx pgx.Tx, reservationID uuid.UUID) ([]Item, error) {
+	rows, err := tx.Query(ctx, `SELECT product_id, quantity FROM reservation_items WHERE reservation_id = $1 ORDER BY product_id`, reservationID)
+
+	if err != nil {
+		return nil, fmt.Errorf("get reservation items: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]Item, 0)
+
+	for rows.Next() {
+		var item Item
+
+		if err := rows.Scan(&item.ProductID, &item.Quantity); err != nil {
+			return nil, fmt.Errorf("scan reservation item: %w", err)
+		}
+
+		items = append(items, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate reservation items: %w", err)
+	}
+
+	return items, nil
 }
