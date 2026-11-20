@@ -41,3 +41,8 @@ migrate-up:
 migrate-down: 
 	migrate -path $(MIGRATIONS_DIR) -database "$(CORE_DATABASE_URL)" down 1
 
+.PHONY: test-release
+
+test-release: export TEST_DATABASE_URL = $(DB_URL)
+test-release:
+	go test -v -count=1 ./services/core/internal/inventory -run TestRelease
