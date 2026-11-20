@@ -207,3 +207,62 @@ func getItems(ctx context.Context, tx pgx.Tx, reservationID uuid.UUID) ([]Item, 
 
 	return items, nil
 }
+
+func (r *Repository) Commit(ctx context.Context, orderID uuid.UUID) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin commit reservation: %w", err)
+	}
+	defer rollback(ctx, tx)
+
+	var reservationID uuid.UUID
+	var status string
+
+	err = tx.QueryRow(ctx, `SELECT id, status FROM reservations WHERE order_id = $1 FOR UPDATE`, orderID).Scan(&reservationID, &status)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrReservationNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock reservation for commit: %w", err)
+	}
+
+	switch ReservationStatus(status) {
+	case StatusCommitted:
+		return nil
+	case StatusHeld:
+	default:
+		return ErrReservationClosed
+	}
+	tag, err := tx.Exec(ctx, `UPDATE reservations SET status = 'committed' WHERE id = $1 AND status = 'held' AND expires_at > clock_timestamp()`, reservationID)
+	if err != nil {
+		return fmt.Errorf("mark reservation committed: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrReservationClosed
+	}
+
+	items, err := getItems(ctx, tx, reservationID)
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return fmt.Errorf("commit reservation %s: no items", reservationID)
+	}
+
+	for _, item := range items {
+		tag, err := tx.Exec(ctx, `UPDATE stock_items SET on_hand = on_hand - $2, reserved = reserved - $2, updated_at = now() WHERE product_id = $1 AND reserved >= $2`, item.ProductID, item.Quantity)
+		if err != nil {
+			return fmt.Errorf("commit stock for product %s: %w", item.ProductID, err)
+		}
+		if tag.RowsAffected() != 1 {
+			return fmt.Errorf("commit stock for product %s: reserved stock is missing or inconsistent", item.ProductID)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit reservation transaction: %w", err)
+	}
+
+	return nil
+}
