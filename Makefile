@@ -40,3 +40,4 @@ migrate-up:
 
 migrate-down: 
 	migrate -path $(MIGRATIONS_DIR) -database "$(CORE_DATABASE_URL)" down 1
+
