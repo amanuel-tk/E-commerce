@@ -12,6 +12,7 @@ type Store interface {
 	SetStock(ctx context.Context, productID uuid.UUID, actorID uuid.UUID, isAdmin bool, onHand int) (Stock, error)
 	GetStock(ctx context.Context, productID uuid.UUID, actorID uuid.UUID, isAdmin bool) (Stock, error)
 	Reserve(ctx context.Context, orderID uuid.UUID, items []Item, ttl time.Duration) (Reservation, bool, error)
+	Commit(ctx context.Context, orderID uuid.UUID) error
 }
 
 type Service struct {
@@ -146,4 +147,12 @@ func (s *Service) Reserve(ctx context.Context, orderID uuid.UUID, items []Item, 
 	default:
 		return Reservation{}, ErrReservationClosed
 	}
+}
+
+func (s *Service) Commit(ctx context.Context, orderID uuid.UUID) error {
+	if orderID == uuid.Nil {
+		return invalid("order_id", "is required")
+	}
+
+	return s.store.Commit(ctx, orderID)
 }
