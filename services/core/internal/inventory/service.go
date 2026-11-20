@@ -13,6 +13,7 @@ type Store interface {
 	GetStock(ctx context.Context, productID uuid.UUID, actorID uuid.UUID, isAdmin bool) (Stock, error)
 	Reserve(ctx context.Context, orderID uuid.UUID, items []Item, ttl time.Duration) (Reservation, bool, error)
 	Commit(ctx context.Context, orderID uuid.UUID) error
+	Release(ctx context.Context, orderID uuid.UUID) error
 }
 
 type Service struct {
@@ -155,4 +156,11 @@ func (s *Service) Commit(ctx context.Context, orderID uuid.UUID) error {
 	}
 
 	return s.store.Commit(ctx, orderID)
+}
+func (s *Service) Release(ctx context.Context, orderID uuid.UUID) error {
+	if orderID == uuid.Nil {
+		return invalid("order_id", "is required")
+	}
+
+	return s.store.Release(ctx, orderID)
 }
