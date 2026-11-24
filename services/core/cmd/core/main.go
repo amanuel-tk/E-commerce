@@ -104,6 +104,21 @@ func run() error {
 	inventorySvc := inventory.NewService(inventoryRepo)
 	inventoryHandler := inventory.NewHandler(inventorySvc, lg)
 
+	expiryWorker := inventory.NewExpiryWorker(inventoryRepo, lg, 30*time.Second, 100)
+
+	expiryCtx, cancelExpiry := context.WithCancel(ctx)
+	expiryDone := make(chan struct{})
+
+	go func() {
+		defer close(expiryDone)
+		expiryWorker.Run(expiryCtx)
+	}()
+
+	defer func() {
+		cancelExpiry()
+		<-expiryDone
+	}()
+
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: server.NewRouter(server.Deps{
