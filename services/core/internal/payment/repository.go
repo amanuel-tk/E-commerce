@@ -57,3 +57,21 @@ func (r *Repository) Insert(ctx context.Context, p Payment) (Payment, bool, erro
 func (r *Repository) GetByOrderID(ctx context.Context, orderID uuid.UUID) (Payment, error) {
 	return r.one(ctx, `SELECT `+columns+` FROM payments WHERE order_id = $1`, orderID)
 }
+
+func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (Payment, error) {
+	return r.one(ctx, `SELECT `+columns+` FROM payments WHERE id = $1`, id)
+}
+
+func (r *Repository) SetProviderRef(ctx context.Context, id uuid.UUID, ref, checkoutURL string) (Payment, error) {
+	row := r.db.QueryRow(ctx, `
+		UPDATE payments
+		SET provider_ref = $2, checkout_url = $3, updated_at = now()
+		WHERE id = $1 AND status = 'pending' AND provider_ref = ''
+		RETURNING `+columns, id, ref, checkoutURL)
+
+	p, err := scanPayment(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r.GetByID(ctx, id)
+	}
+	return p, err
+}
