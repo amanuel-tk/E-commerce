@@ -75,3 +75,7 @@ func (r *Repository) SetProviderRef(ctx context.Context, id uuid.UUID, ref, chec
 	}
 	return p, err
 }
+
+func (r *Repository) GetByProviderRef(ctx context.Context, ref string) (Payment, error) {
+	return r.one(ctx, `SELECT `+columns+` FROM payments WHERE provider_ref = $1`, ref)
+}
