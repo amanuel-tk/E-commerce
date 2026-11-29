@@ -15,6 +15,7 @@ import (
 	"github.com/amanuel-tk/E-commerce/services/core/internal/database"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/inventory"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/logger"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/payment"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/server"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/user"
 )
@@ -109,6 +110,10 @@ func run() error {
 	expiryCtx, cancelExpiry := context.WithCancel(ctx)
 	expiryDone := make(chan struct{})
 
+	paymentRepo := payment.NewRepository(db)
+	paymentSvc := payment.NewService(paymentRepo, payment.NewFake(cfg.PublicBaseURL))
+	paymentHandler := payment.NewHandler(paymentSvc, lg)
+
 	go func() {
 		defer close(expiryDone)
 		expiryWorker.Run(expiryCtx)
@@ -129,6 +134,7 @@ func run() error {
 			UserAuth:    user.Authenticate(tm),
 			Catalog:     catalogHandler,
 			Inventory:   inventoryHandler,
+			Payment:     paymentHandler,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
