@@ -12,6 +12,7 @@ type Store interface {
 	Insert(ctx context.Context, p Payment) (Payment, bool, error)
 	SetProviderRef(ctx context.Context, id uuid.UUID, ref, checkoutURL string) (Payment, error)
 	GetByProviderRef(ctx context.Context, ref string) (Payment, error)
+	Transition(ctx context.Context, id uuid.UUID, to Status) (bool, error)
 }
 
 type Service struct {
@@ -62,6 +63,10 @@ func (s *Service) CreatePayment(ctx context.Context, orderID uuid.UUID, amountMi
 }
 func (s *Service) GetByProviderRef(ctx context.Context, ref string) (Payment, error) {
 	return s.store.GetByProviderRef(ctx, ref)
+}
+
+func (s *Service) MarkSucceeded(ctx context.Context, id uuid.UUID) (bool, error) {
+	return s.store.Transition(ctx, id, StatusSucceeded)
 }
 
 func validCurrency(c string) bool {
