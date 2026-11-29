@@ -9,6 +9,7 @@ import (
 	"github.com/amanuel-tk/E-commerce/services/core/internal/catalog"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/httpx"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/inventory"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/payment"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/user"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -24,6 +25,7 @@ type Deps struct {
 	Catalog     *catalog.Handler
 	UserAuth    func(http.Handler) http.Handler
 	Inventory   *inventory.Handler
+	Payment     *payment.Handler
 }
 
 func NewRouter(d Deps) http.Handler {
@@ -43,6 +45,7 @@ func NewRouter(d Deps) http.Handler {
 		d.UserHandler.RegisterRoutes(r, d.UserAuth)
 		d.Catalog.RegisterRoutes(r, d.UserAuth, user.RequireRole(user.RoleAdmin))
 		d.Inventory.RegisterRoutes(r, d.UserAuth)
+		d.Payment.RegisterRoutes(r)
 
 	})
 
