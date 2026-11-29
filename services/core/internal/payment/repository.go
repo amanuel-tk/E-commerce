@@ -79,3 +79,26 @@ func (r *Repository) SetProviderRef(ctx context.Context, id uuid.UUID, ref, chec
 func (r *Repository) GetByProviderRef(ctx context.Context, ref string) (Payment, error) {
 	return r.one(ctx, `SELECT `+columns+` FROM payments WHERE provider_ref = $1`, ref)
 }
+
+func (r *Repository) Transition(ctx context.Context, id uuid.UUID, to Status) (bool, error) {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE payments
+		SET status = $2, updated_at = now()
+		WHERE id = $1 AND status = 'pending'`, id, string(to))
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 1 {
+		return true, nil
+	}
+
+	var exists bool
+	err = r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM payments WHERE id = $1)`, id).Scan(&exists)
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, ErrNotFound
+	}
+	return false, nil // safe no-op
+}
