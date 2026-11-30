@@ -53,6 +53,10 @@ func (h *Handler) transition(w http.ResponseWriter, r *http.Request, fn func(con
 	httpx.WriteJSON(w, http.StatusOK, TransitionResponse{Changed: changed, Payment: toResponse(p)})
 }
 
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request) {
+	h.transition(w, r, h.svc.MarkFailed)
+}
+
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
