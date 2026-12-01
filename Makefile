@@ -41,3 +41,7 @@ migrate-up:
 migrate-down: 
 	migrate -path $(MIGRATIONS_DIR) -database "$(CORE_DATABASE_URL)" down 1
 
+.PHONY: test-payment
+
+test-payment:
+	go test -race -v -count=1 ./services/core/internal/payment
