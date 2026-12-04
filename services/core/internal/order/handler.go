@@ -1,0 +1,91 @@
+package order
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/google/uuid"
+
+	"github.com/amanuel-tk/E-commerce/services/core/internal/httpx"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/user"
+)
+
+type Handler struct {
+	svc *Service
+	log *slog.Logger
+}
+
+func NewHandler(svc *Service, log *slog.Logger) *Handler {
+	return &Handler{svc: svc, log: log}
+}
+
+func authFrom(r *http.Request) (userID uuid.UUID, isAdmin bool, ok bool) {
+	au, ok := user.AuthUserFrom(r.Context())
+	if !ok || au.ID == uuid.Nil {
+		return uuid.Nil, false, false
+	}
+	for _, role := range au.Roles {
+		if role == user.RoleAdmin {
+			isAdmin = true
+			break
+		}
+	}
+	return au.ID, isAdmin, true
+}
+
+func (h *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
+	userID, _, ok := authFrom(r)
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	var req CheckoutRequest
+	if !httpx.DecodeJson(w, r, &req) {
+		return
+	}
+
+	items := make([]ItemInput, 0, len(req.Items))
+	for _, it := range req.Items {
+		pid, err := uuid.Parse(it.ProductID)
+		if err != nil {
+			httpx.WriteError(w, http.StatusUnprocessableEntity, "invalid product_id")
+			return
+		}
+		items = append(items, ItemInput{ProductID: pid, Quantity: it.Quantity})
+	}
+
+	res, err := h.svc.Checkout(r.Context(), userID, r.Header.Get("Idempotency-Key"), items)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, CheckoutResponse{
+		Order:      toResponse(res.Order),
+		PaymentURL: res.PaymentURL,
+	})
+}
+
+func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, ErrMissingIdempotencyKey):
+		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, ErrInvalidRequest),
+		errors.Is(err, ErrProductNotFound),
+		errors.Is(err, ErrProductInactive),
+		errors.Is(err, ErrOwnProduct),
+		errors.Is(err, ErrMixedCurrency):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, err.Error())
+	case errors.Is(err, ErrOutOfStock), errors.Is(err, ErrIdempotencyConflict):
+		httpx.WriteError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, ErrNotFound):
+		httpx.WriteError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, ErrPaymentUnavailable):
+		h.log.ErrorContext(r.Context(), "payment unavailable", "err", err)
+		httpx.WriteError(w, http.StatusBadGateway, "payment is unavailable, try again later")
+	default:
+		h.log.ErrorContext(r.Context(), "unhandled error", "err", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
+	}
+}
