@@ -1,0 +1,281 @@
+package order
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/amanuel-tk/E-commerce/services/core/internal/catalog"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/inventory"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/payment"
+)
+
+const (
+	maxLines     = 50
+	maxQuantity  = 100
+	maxKeyLen    = 128
+	defaultTTL   = 15 * time.Minute
+	defaultLimit = 20
+	maxListLimit = 100
+)
+
+type Store interface {
+	CreateWithItems(ctx context.Context, o Order) (Order, bool, error)
+	GetByID(ctx context.Context, id uuid.UUID) (Order, error)
+	GetByUserKey(ctx context.Context, userID uuid.UUID, key string) (Order, error)
+	ListByUser(ctx context.Context, userID uuid.UUID, limit, offset int) ([]Order, error)
+	Transition(ctx context.Context, id uuid.UUID, from []Status, to Status) (bool, error)
+}
+
+type Config struct {
+	ReserveTTL time.Duration
+}
+
+type Service struct {
+	store     Store
+	catalog   *catalog.Service
+	inventory *inventory.Service
+	payments  *payment.Service
+	ttl       time.Duration
+	log       *slog.Logger
+}
+
+func NewService(store Store, cat *catalog.Service, inv *inventory.Service, pay *payment.Service, cfg Config, log *slog.Logger) *Service {
+	ttl := cfg.ReserveTTL
+	if ttl <= 0 {
+		ttl = defaultTTL
+	}
+	return &Service{store: store, catalog: cat, inventory: inv, payments: pay, ttl: ttl, log: log}
+}
+
+type ItemInput struct {
+	ProductID uuid.UUID
+	Quantity  int
+}
+
+type CheckoutResult struct {
+	Order      Order
+	PaymentURL string
+}
+
+func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, key string, input []ItemInput) (CheckoutResult, error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return CheckoutResult{}, ErrMissingIdempotencyKey
+	}
+	if len(key) > maxKeyLen {
+		return CheckoutResult{}, fmt.Errorf("%w: Idempotency-Key is longer than %d", ErrInvalidRequest, maxKeyLen)
+	}
+
+	items, err := mergeItems(input)
+	if err != nil {
+		return CheckoutResult{}, err
+	}
+
+	existing, err := s.store.GetByUserKey(ctx, userID, key)
+	switch {
+	case err == nil:
+		return s.replay(ctx, existing, items)
+	case !errors.Is(err, ErrNotFound):
+		return CheckoutResult{}, fmt.Errorf("find order by key: %w", err)
+	}
+
+	lines, total, currency, err := s.price(ctx, userID, items)
+	if err != nil {
+		return CheckoutResult{}, err
+	}
+
+	o, created, err := s.store.CreateWithItems(ctx, Order{
+		UserID:         userID,
+		TotalMinor:     total,
+		Currency:       currency,
+		IdempotencyKey: key,
+		Items:          lines,
+	})
+	if err != nil {
+		return CheckoutResult{}, fmt.Errorf("create order: %w", err)
+	}
+	if !created {
+		return s.replay(ctx, o, items)
+	}
+
+	stock := make([]inventory.Item, len(items))
+	for i, it := range items {
+		stock[i] = inventory.Item{ProductID: it.ProductID, Quantity: it.Quantity}
+	}
+	if _, err := s.inventory.Reserve(ctx, o.ID, stock, s.ttl); err != nil {
+		s.moveAfterFailure(ctx, o.ID, StatusRejected, false)
+		if errors.Is(err, inventory.ErrInsufficientStock) {
+			return CheckoutResult{}, fmt.Errorf("%w: %v", ErrOutOfStock, err)
+		}
+		return CheckoutResult{}, fmt.Errorf("reserve stock: %w", err)
+	}
+
+	pay, err := s.payments.CreatePayment(ctx, o.ID, o.TotalMinor, o.Currency)
+	if err != nil {
+		s.moveAfterFailure(ctx, o.ID, StatusCancelled, true)
+		return CheckoutResult{}, fmt.Errorf("%w: %v", ErrPaymentUnavailable, err)
+	}
+	if _, err := s.store.Transition(ctx, o.ID, []Status{StatusPending}, StatusAwaitingPayment); err != nil {
+		return CheckoutResult{}, fmt.Errorf("set awaiting_payment: %w", err)
+	}
+
+	o, err = s.store.GetByID(ctx, o.ID)
+	if err != nil {
+		return CheckoutResult{}, fmt.Errorf("reload order: %w", err)
+	}
+	return CheckoutResult{Order: o, PaymentURL: pay.CheckoutURL}, nil
+}
+
+func mergeItems(in []ItemInput) ([]ItemInput, error) {
+	if len(in) == 0 {
+		return nil, fmt.Errorf("%w: items are required", ErrInvalidRequest)
+	}
+	if len(in) > maxLines {
+		return nil, fmt.Errorf("%w: at most %d items", ErrInvalidRequest, maxLines)
+	}
+
+	qty := make(map[uuid.UUID]int, len(in))
+	for _, it := range in {
+		if it.ProductID == uuid.Nil {
+			return nil, fmt.Errorf("%w: product_id is required", ErrInvalidRequest)
+		}
+		if it.Quantity < 1 || it.Quantity > maxQuantity {
+			return nil, fmt.Errorf("%w: quantity must be between 1 and %d", ErrInvalidRequest, maxQuantity)
+		}
+		qty[it.ProductID] += it.Quantity
+		if qty[it.ProductID] > maxQuantity {
+			return nil, fmt.Errorf("%w: quantity must be between 1 and %d", ErrInvalidRequest, maxQuantity)
+		}
+	}
+
+	out := make([]ItemInput, 0, len(qty))
+	for id, q := range qty {
+		out = append(out, ItemInput{ProductID: id, Quantity: q})
+	}
+	slices.SortFunc(out, func(a, b ItemInput) int {
+		return strings.Compare(a.ProductID.String(), b.ProductID.String())
+	})
+	return out, nil
+}
+
+func (s *Service) replay(ctx context.Context, existing Order, items []ItemInput) (CheckoutResult, error) {
+	if !sameItems(existing.Items, items) {
+		return CheckoutResult{}, ErrIdempotencyConflict
+	}
+	res := CheckoutResult{Order: existing}
+	if existing.Status == StatusAwaitingPayment {
+		pay, err := s.payments.CreatePayment(ctx, existing.ID, existing.TotalMinor, existing.Currency)
+		if err != nil {
+			s.log.WarnContext(ctx, "payment url for replay", "order_id", existing.ID, "err", err)
+		} else {
+			res.PaymentURL = pay.CheckoutURL
+		}
+	}
+	return res, nil
+}
+
+func sameItems(saved []OrderItem, want []ItemInput) bool {
+	if len(saved) != len(want) {
+		return false
+	}
+	byID := make(map[uuid.UUID]int, len(saved))
+	for _, it := range saved {
+		byID[it.ProductID] = it.Quantity
+	}
+	for _, w := range want {
+		if q, ok := byID[w.ProductID]; !ok || q != w.Quantity {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Service) price(ctx context.Context, userID uuid.UUID, items []ItemInput) ([]OrderItem, int64, string, error) {
+	ids := make([]uuid.UUID, len(items))
+	for i, it := range items {
+		ids[i] = it.ProductID
+	}
+
+	products, err := s.catalog.GetProductsByIDs(ctx, ids)
+	if err != nil {
+		return nil, 0, "", fmt.Errorf("load products: %w", err)
+	}
+	byID := make(map[uuid.UUID]catalog.Product, len(products))
+	for _, p := range products {
+		byID[p.ID] = p
+	}
+
+	var (
+		lines    = make([]OrderItem, 0, len(items))
+		total    int64
+		currency string
+	)
+	for _, it := range items {
+		p, ok := byID[it.ProductID]
+		if !ok {
+			return nil, 0, "", fmt.Errorf("%w: %s", ErrProductNotFound, it.ProductID)
+		}
+		if p.Status != catalog.StatusActive {
+			return nil, 0, "", fmt.Errorf("%w: %s", ErrProductInactive, it.ProductID)
+		}
+
+		var seller uuid.UUID
+		if p.OwnerID != nil {
+			seller = *p.OwnerID
+		}
+		if seller == userID {
+			return nil, 0, "", ErrOwnProduct
+		}
+
+		cur := strings.ToUpper(p.Currency)
+		if currency == "" {
+			currency = cur
+		} else if cur != currency {
+			return nil, 0, "", ErrMixedCurrency
+		}
+
+		if p.PriceMinor < 0 {
+			return nil, 0, "", fmt.Errorf("%w: bad price for product %s", ErrInvalidRequest, p.ID)
+		}
+		qty := int64(it.Quantity)
+		if p.PriceMinor > 0 && qty > math.MaxInt64/p.PriceMinor {
+			return nil, 0, "", fmt.Errorf("%w: total is too large", ErrInvalidRequest)
+		}
+		line := p.PriceMinor * qty
+		if line > math.MaxInt64-total {
+			return nil, 0, "", fmt.Errorf("%w: total is too large", ErrInvalidRequest)
+		}
+		total += line
+
+		lines = append(lines, OrderItem{
+			ProductID:      p.ID,
+			SellerID:       seller,
+			Name:           p.Name,
+			UnitPriceMinor: p.PriceMinor,
+			Quantity:       it.Quantity,
+		})
+	}
+	return lines, total, currency, nil
+}
+
+func (s *Service) moveAfterFailure(ctx context.Context, orderID uuid.UUID, to Status, release bool) {
+	bg := context.WithoutCancel(ctx)
+	changed, err := s.store.Transition(bg, orderID, []Status{StatusPending}, to)
+	if err != nil {
+		s.log.ErrorContext(bg, "move order after failure", "order_id", orderID, "to", to, "err", err)
+		return
+	}
+	if changed && release {
+		if err := s.inventory.Release(bg, orderID); err != nil {
+			s.log.ErrorContext(bg, "release stock after failure", "order_id", orderID, "err", err)
+		}
+	}
+}
