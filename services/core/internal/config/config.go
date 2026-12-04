@@ -15,6 +15,7 @@ type Config struct {
 	LogFormat         string
 	JWTPrivateKeyPath string
 	PublicBaseURL     string
+	Env               string
 }
 
 func LoadConfig() (*Config, error) {
@@ -29,6 +30,7 @@ func LoadConfig() (*Config, error) {
 		LogFormat:         getEnv("CORE_LOG_FORMAT", "text"),
 		JWTPrivateKeyPath: os.Getenv("PRIVATE_KEY_PATH"),
 		PublicBaseURL:     getEnv("PUBLIC_BASE_URL", "http://localhost:3000"),
+		Env:               getEnv("CORE_ENV", "production"),
 	}
 
 	if cfg.DatabaseURL == "" {
