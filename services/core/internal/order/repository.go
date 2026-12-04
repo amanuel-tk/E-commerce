@@ -114,3 +114,7 @@ func (r *Repository) loadItems(ctx context.Context, orderID uuid.UUID) ([]OrderI
 	}
 	return items, rows.Err()
 }
+
+func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (Order, error) {
+	return r.getOrder(ctx, `SELECT `+orderCols+` FROM orders WHERE id = $1`, id)
+}
