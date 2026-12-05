@@ -230,3 +230,25 @@ func (r *Repository) UpdateProduct(ctx context.Context, id uuid.UUID, actorID uu
 
 	return p, nil
 }
+
+func (r *Repository) GetProductsByIDs(ctx context.Context, ids []uuid.UUID) ([]Product, error) {
+	rows, err := r.db.Query(ctx,
+		`SELECT `+productCols+` FROM products p WHERE p.id = ANY($1::uuid[])`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("get products by ids: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]Product, 0, len(ids))
+	for rows.Next() {
+		p, err := scanProduct(rows)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate products: %w", err)
+	}
+	return items, nil
+}
