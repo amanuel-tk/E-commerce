@@ -15,6 +15,7 @@ import (
 	"github.com/amanuel-tk/E-commerce/services/core/internal/database"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/inventory"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/logger"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/order"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/payment"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/server"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/user"
@@ -112,7 +113,17 @@ func run() error {
 
 	paymentRepo := payment.NewRepository(db)
 	paymentSvc := payment.NewService(paymentRepo, payment.NewFake(cfg.PublicBaseURL))
-	paymentHandler := payment.NewHandler(paymentSvc, lg)
+
+	var paymentHandler *payment.Handler
+	if cfg.Env == "dev" {
+		paymentHandler = payment.NewHandler(paymentSvc, lg)
+	}
+
+	orderRepo := order.NewRepository(db)
+	orderSvc := order.NewService(orderRepo, catalogSvc, inventorySvc, paymentSvc, order.Config{ReserveTTL: 15 * time.Minute}, lg)
+	orderHandler := order.NewHandler(orderSvc, lg)
+
+	paymentSvc.SetOnResult(orderSvc.HandlePaymentResult)
 
 	go func() {
 		defer close(expiryDone)
@@ -135,6 +146,7 @@ func run() error {
 			Catalog:     catalogHandler,
 			Inventory:   inventoryHandler,
 			Payment:     paymentHandler,
+			Order:       orderHandler,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
