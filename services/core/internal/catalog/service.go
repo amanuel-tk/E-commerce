@@ -16,6 +16,7 @@ type ProductStore interface {
 	UpdateCategory(ctx context.Context, id uuid.UUID, name, slug *string) (Category, error)
 	ListProducts(ctx context.Context, filter ListFilter) ([]Product, int, error)
 	UpdateProduct(ctx context.Context, id uuid.UUID, actorID uuid.UUID, isAdmin bool, patch ProductPatch) (Product, error)
+	GetProductsByIDs(ctx context.Context, ids []uuid.UUID) ([]Product, error)
 }
 
 type Service struct {
@@ -41,6 +42,7 @@ type CreateProductParams struct {
 }
 
 const maxPriceMinor int64 = 100_000_000_000
+const maxIDsPerLookup = 100
 
 var slugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 var skuRe = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._-]{1,63}$`)
@@ -326,4 +328,14 @@ func (s *Service) UpdateProduct(ctx context.Context, id uuid.UUID, actorID uuid.
 	}
 
 	return s.products.UpdateProduct(ctx, id, actorID, isAdmin, patch)
+}
+
+func (s *Service) GetProductsByIDs(ctx context.Context, ids []uuid.UUID) ([]Product, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if len(ids) > maxIDsPerLookup {
+		return nil, invalid("ids", "too many ids")
+	}
+	return s.products.GetProductsByIDs(ctx, ids)
 }
