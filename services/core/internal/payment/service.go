@@ -14,16 +14,23 @@ type Store interface {
 	GetByProviderRef(ctx context.Context, ref string) (Payment, error)
 	Transition(ctx context.Context, id uuid.UUID, to Status) (bool, error)
 	GetByOrderID(ctx context.Context, orderID uuid.UUID) (Payment, error)
+	GetByID(ctx context.Context, id uuid.UUID) (Payment, error) // new
+
 }
+
+type ResultHook func(ctx context.Context, orderID uuid.UUID, succeeded bool) error
 
 type Service struct {
 	store    Store
 	provider Provider
+	onResult ResultHook
 }
 
 func NewService(store Store, provider Provider) *Service {
 	return &Service{store: store, provider: provider}
 }
+
+func (s *Service) SetOnResult(h ResultHook) { s.onResult = h }
 
 func (s *Service) CreatePayment(ctx context.Context, orderID uuid.UUID, amountMinor int64, currency string) (Payment, error) {
 	if amountMinor < 0 {
@@ -67,11 +74,28 @@ func (s *Service) GetByProviderRef(ctx context.Context, ref string) (Payment, er
 }
 
 func (s *Service) MarkSucceeded(ctx context.Context, id uuid.UUID) (bool, error) {
-	return s.store.Transition(ctx, id, StatusSucceeded)
+	return s.mark(ctx, id, StatusSucceeded)
 }
 
 func (s *Service) MarkFailed(ctx context.Context, id uuid.UUID) (bool, error) {
-	return s.store.Transition(ctx, id, StatusFailed)
+	return s.mark(ctx, id, StatusFailed)
+}
+
+func (s *Service) mark(ctx context.Context, id uuid.UUID, to Status) (bool, error) {
+	changed, err := s.store.Transition(ctx, id, to)
+	if err != nil || !changed || s.onResult == nil {
+		return changed, err
+	}
+
+	// Only the winner of the race gets here, so the hook runs once per payment.
+	p, err := s.store.GetByID(ctx, id)
+	if err != nil {
+		return true, fmt.Errorf("load payment for hook: %w", err)
+	}
+	if err := s.onResult(ctx, p.OrderID, to == StatusSucceeded); err != nil {
+		return true, fmt.Errorf("order hook: %w", err)
+	}
+	return true, nil
 }
 
 func (s *Service) GetByOrderID(ctx context.Context, orderID uuid.UUID) (Payment, error) {
