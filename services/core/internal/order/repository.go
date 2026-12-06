@@ -140,3 +140,31 @@ func (r *Repository) ListByUser(ctx context.Context, userID uuid.UUID, limit, of
 	}
 	return out, rows.Err()
 }
+
+func (r *Repository) Transition(ctx context.Context, id uuid.UUID, from []Status, to Status) (bool, error) {
+	fromStr := make([]string, len(from))
+	for i, s := range from {
+		fromStr[i] = string(s)
+	}
+
+	tag, err := r.db.Exec(ctx, `
+		UPDATE orders
+		SET status = $3, updated_at = now()
+		WHERE id = $1 AND status = ANY($2)`, id, fromStr, string(to))
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() == 1 {
+		return true, nil
+	}
+
+	var exists bool
+	err = r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM orders WHERE id = $1)`, id).Scan(&exists)
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, ErrNotFound
+	}
+	return false, nil
+}
