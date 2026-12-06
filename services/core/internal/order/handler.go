@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/amanuel-tk/E-commerce/services/core/internal/httpx"
@@ -65,6 +66,25 @@ func (h *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
 		Order:      toResponse(res.Order),
 		PaymentURL: res.PaymentURL,
 	})
+}
+
+func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
+	userID, isAdmin, ok := authFrom(r)
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		httpx.WriteError(w, http.StatusNotFound, "not found")
+		return
+	}
+	o, err := h.svc.GetOrder(r.Context(), userID, isAdmin, id)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, toResponse(o))
 }
 
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
