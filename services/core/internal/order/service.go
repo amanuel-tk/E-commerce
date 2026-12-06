@@ -279,3 +279,36 @@ func (s *Service) moveAfterFailure(ctx context.Context, orderID uuid.UUID, to St
 		}
 	}
 }
+
+func (s *Service) HandlePaymentResult(ctx context.Context, orderID uuid.UUID, succeeded bool) error {
+	from := []Status{StatusPending, StatusAwaitingPayment}
+
+	if succeeded {
+		changed, err := s.store.Transition(ctx, orderID, from, StatusConfirmed)
+		if err != nil {
+			return fmt.Errorf("confirm order: %w", err)
+		}
+		if !changed {
+			s.log.WarnContext(ctx, "payment succeeded but order is not open", "order_id", orderID)
+			return nil
+		}
+		if err := s.inventory.Commit(ctx, orderID); err != nil {
+			s.log.ErrorContext(ctx, "commit stock failed after confirm", "order_id", orderID, "err", err)
+			return fmt.Errorf("commit stock: %w", err)
+		}
+		return nil
+	}
+
+	changed, err := s.store.Transition(ctx, orderID, from, StatusCancelled)
+	if err != nil {
+		return fmt.Errorf("cancel order: %w", err)
+	}
+	if !changed {
+		return nil
+	}
+	if err := s.inventory.Release(ctx, orderID); err != nil {
+		s.log.ErrorContext(ctx, "release stock failed after cancel", "order_id", orderID, "err", err)
+		return fmt.Errorf("release stock: %w", err)
+	}
+	return nil
+}
