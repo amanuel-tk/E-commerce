@@ -312,3 +312,14 @@ func (s *Service) HandlePaymentResult(ctx context.Context, orderID uuid.UUID, su
 	}
 	return nil
 }
+
+func (s *Service) GetOrder(ctx context.Context, actorID uuid.UUID, isAdmin bool, id uuid.UUID) (Order, error) {
+	o, err := s.store.GetByID(ctx, id)
+	if err != nil {
+		return Order{}, err
+	}
+	if !isAdmin && o.UserID != actorID {
+		return Order{}, ErrNotFound
+	}
+	return o, nil
+}
