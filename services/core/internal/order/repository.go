@@ -118,3 +118,25 @@ func (r *Repository) loadItems(ctx context.Context, orderID uuid.UUID) ([]OrderI
 func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (Order, error) {
 	return r.getOrder(ctx, `SELECT `+orderCols+` FROM orders WHERE id = $1`, id)
 }
+
+func (r *Repository) ListByUser(ctx context.Context, userID uuid.UUID, limit, offset int) ([]Order, error) {
+	rows, err := r.db.Query(ctx, `
+		SELECT `+orderCols+` FROM orders
+		WHERE user_id = $1
+		ORDER BY created_at DESC, id DESC
+		LIMIT $2 OFFSET $3`, userID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []Order
+	for rows.Next() {
+		o, err := scanOrder(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
