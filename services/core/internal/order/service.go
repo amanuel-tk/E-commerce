@@ -323,3 +323,15 @@ func (s *Service) GetOrder(ctx context.Context, actorID uuid.UUID, isAdmin bool,
 	}
 	return o, nil
 }
+func (s *Service) ListOrders(ctx context.Context, userID uuid.UUID, limit, offset int) ([]Order, error) {
+	if limit <= 0 {
+		limit = defaultLimit
+	}
+	if limit > maxListLimit {
+		limit = maxListLimit
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	return s.store.ListByUser(ctx, userID, limit, offset)
+}
