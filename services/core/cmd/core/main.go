@@ -120,7 +120,7 @@ func run() error {
 	}
 
 	orderRepo := order.NewRepository(db)
-	orderSvc := order.NewService(orderRepo, catalogSvc, inventorySvc, paymentSvc, order.Config{ReserveTTL: 15 * time.Minute}, lg)
+	orderSvc := order.NewService(orderRepo, catalogSvc, inventorySvc, paymentSvc, order.Config{ReserveTTL: 1 * time.Minute}, lg)
 	orderHandler := order.NewHandler(orderSvc, lg)
 
 	paymentSvc.SetOnResult(orderSvc.HandlePaymentResult)
