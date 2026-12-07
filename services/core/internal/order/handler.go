@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -85,6 +86,27 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, toResponse(o))
+}
+
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+	userID, _, ok := authFrom(r)
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+
+	orders, err := h.svc.ListOrders(r.Context(), userID, limit, offset)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	resp := ListResponse{Orders: make([]OrderResponse, 0, len(orders))}
+	for _, o := range orders {
+		resp.Orders = append(resp.Orders, toResponse(o))
+	}
+	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
 func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
