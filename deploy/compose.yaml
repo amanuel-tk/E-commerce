@@ -12,6 +12,7 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
   redis:
     command: ["redis-server", "--appendonly", "yes"]    
     image: redis:7-alpine
