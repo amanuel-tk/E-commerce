@@ -41,13 +41,13 @@ type Config struct {
 type Service struct {
 	store     Store
 	catalog   *catalog.Service
-	inventory *inventory.Service
+	inventory Inventory
 	payments  *payment.Service
 	ttl       time.Duration
 	log       *slog.Logger
 }
 
-func NewService(store Store, cat *catalog.Service, inv *inventory.Service, pay *payment.Service, cfg Config, log *slog.Logger) *Service {
+func NewService(store Store, cat *catalog.Service, inv Inventory, pay *payment.Service, cfg Config, log *slog.Logger) *Service {
 	ttl := cfg.ReserveTTL
 	if ttl <= 0 {
 		ttl = defaultTTL
@@ -106,11 +106,11 @@ func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, key string, in
 		return s.replay(ctx, o, items)
 	}
 
-	stock := make([]inventory.Item, len(items))
+	stock := make([]StockItem, len(items))
 	for i, it := range items {
-		stock[i] = inventory.Item{ProductID: it.ProductID, Quantity: it.Quantity}
+		stock[i] = StockItem{ProductID: it.ProductID, Quantity: it.Quantity}
 	}
-	if _, err := s.inventory.Reserve(ctx, o.ID, stock, s.ttl); err != nil {
+	if err := s.inventory.Reserve(ctx, o.ID, stock, s.ttl); err != nil {
 		s.moveAfterFailure(ctx, o.ID, StatusRejected, false)
 		if errors.Is(err, inventory.ErrInsufficientStock) {
 			return CheckoutResult{}, fmt.Errorf("%w: %v", ErrOutOfStock, err)
