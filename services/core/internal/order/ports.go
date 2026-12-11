@@ -1,0 +1,19 @@
+package order
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type StockItem struct {
+	ProductID uuid.UUID
+	Quantity  int
+}
+
+type Inventory interface {
+	Reserve(ctx context.Context, orderID uuid.UUID, items []StockItem, ttl time.Duration) error
+	Commit(ctx context.Context, orderID uuid.UUID) error
+	Release(ctx context.Context, orderID uuid.UUID) error
+}
