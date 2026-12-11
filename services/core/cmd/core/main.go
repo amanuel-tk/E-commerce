@@ -10,14 +10,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/amanuel-tk/E-commerce/pkg/logger"
+	"github.com/amanuel-tk/E-commerce/pkg/postgres"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/catalog"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/config"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/database"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/inventory"
-	"github.com/amanuel-tk/E-commerce/services/core/internal/logger"
+
 	"github.com/amanuel-tk/E-commerce/services/core/internal/order"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/payment"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/server"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/stock"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/user"
 )
 
@@ -42,7 +45,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	db, err := database.NewDatabase(ctx, cfg.DatabaseURL)
+	db, err := postgres.NewDatabase(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
@@ -104,7 +107,9 @@ func run() error {
 
 	inventoryRepo := inventory.NewRepository(db)
 	inventorySvc := inventory.NewService(inventoryRepo)
-	inventoryHandler := inventory.NewHandler(inventorySvc, lg)
+
+	stockSvc := stock.NewService(catalogSvc, stockInventory{inventorySvc})
+	stockHandler := stock.NewHandler(stockSvc, lg)
 
 	expiryWorker := inventory.NewExpiryWorker(inventoryRepo, lg, 30*time.Second, 100)
 
@@ -120,7 +125,7 @@ func run() error {
 	}
 
 	orderRepo := order.NewRepository(db)
-	orderSvc := order.NewService(orderRepo, catalogSvc, inventorySvc, paymentSvc, order.Config{ReserveTTL: 1 * time.Minute}, lg)
+	orderSvc := order.NewService(orderRepo, catalogSvc, orderInventory{inventorySvc}, paymentSvc, order.Config{ReserveTTL: 15 * time.Minute}, lg)
 	orderHandler := order.NewHandler(orderSvc, lg)
 
 	paymentSvc.SetOnResult(orderSvc.HandlePaymentResult)
@@ -144,7 +149,7 @@ func run() error {
 			UserHandler: userHandler,
 			UserAuth:    user.Authenticate(tm),
 			Catalog:     catalogHandler,
-			Inventory:   inventoryHandler,
+			Stock:       stockHandler,
 			Payment:     paymentHandler,
 			Order:       orderHandler,
 		}),
