@@ -30,6 +30,17 @@ message SetStockResponse {
   Stock stock = 1;
 }
 
+message Item {
+  string product_id = 1;
+  int32 quantity = 2;
+}
+
+message ReserveRequest {
+  string order_id = 1;
+  repeated Item items = 2;
+  google.protobuf.Timestamp ttl = 3;
+}
+
 service InventoryService {
   rpc SetStock(SetStockRequest) returns (SetStockResponse);
   rpc GetStock(GetStockRequest) returns (GetStockResponse);
