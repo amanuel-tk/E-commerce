@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package inventory.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/amanuel-tk/E-commerce/proto/inventory/v1;inventoryv1";
@@ -38,10 +39,24 @@ message Item {
 message ReserveRequest {
   string order_id = 1;
   repeated Item items = 2;
-  google.protobuf.Timestamp ttl = 3;
+  google.protobuf.Duration ttl = 3;
+}
+
+message Reservation {
+  string id = 1;
+  string order_id = 2;
+  string status = 3;
+  google.protobuf.Timestamp expires_at = 4;
+  google.protobuf.Timestamp created_at = 5;
+  repeated Item items = 6;
+}
+
+message ReserveResponse {
+  Reservation reservation = 1;
 }
 
 service InventoryService {
   rpc SetStock(SetStockRequest) returns (SetStockResponse);
   rpc GetStock(GetStockRequest) returns (GetStockResponse);
+  rpc Reserve(ReserveRequest) returns (ReserveResponse);
 }
