@@ -55,8 +55,19 @@ message ReserveResponse {
   Reservation reservation = 1;
 }
 
+message CommitResponse {}
+message CommitRequest {
+  string order_id = 1;
+}
+message ReleaseResponse {}
+message ReleaseRequest {
+  string order_id = 1;
+}
+
 service InventoryService {
   rpc SetStock(SetStockRequest) returns (SetStockResponse);
   rpc GetStock(GetStockRequest) returns (GetStockResponse);
   rpc Reserve(ReserveRequest) returns (ReserveResponse);
+  rpc Commit(CommitRequest) returns (CommitResponse);
+  rpc Release(ReleaseRequest) returns (ReleaseResponse);
 }
