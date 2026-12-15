@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	inventoryv1 "github.com/amanuel-tk/E-commerce/proto/inventory/v1"
 	"github.com/amanuel-tk/E-commerce/services/inventory/internal/inventory"
@@ -29,7 +30,7 @@ func NewServer(svc *inventory.Service, log *slog.Logger) *Server {
 }
 
 func (s *Server) SetStock(ctx context.Context, req *inventoryv1.SetStockRequest) (*inventoryv1.SetStockResponse, error) {
-	pid, err := parseUUID("product_id", req.GetProductId())
+	productID, err := parseUUID("product_id", req.GetProductId())
 	if err != nil {
 		return nil, s.toGRPCError(ctx, err)
 	}
@@ -38,7 +39,7 @@ func (s *Server) SetStock(ctx context.Context, req *inventoryv1.SetStockRequest)
 		return nil, status.Error(codes.InvalidArgument, "on_hand is required")
 	}
 
-	stock, err := s.svc.SetStock(ctx, pid, int(req.GetOnHand()))
+	stock, err := s.svc.SetStock(ctx, productID, int(req.GetOnHand()))
 
 	if err != nil {
 		return nil, s.toGRPCError(ctx, err)
@@ -49,17 +50,69 @@ func (s *Server) SetStock(ctx context.Context, req *inventoryv1.SetStockRequest)
 }
 
 func (s *Server) GetStock(ctx context.Context, req *inventoryv1.GetStockRequest) (*inventoryv1.GetStockResponse, error) {
-	pid, err := parseUUID("product_id", req.GetProductId())
+	productID, err := parseUUID("product_id", req.GetProductId())
 	if err != nil {
 		return nil, s.toGRPCError(ctx, err)
 	}
 
-	stock, err := s.svc.GetStock(ctx, pid)
+	stock, err := s.svc.GetStock(ctx, productID)
 	if err != nil {
 		return nil, s.toGRPCError(ctx, err)
 	}
 
 	return &inventoryv1.GetStockResponse{Stock: toProtoStock(stock)}, nil
+}
+
+func (s *Server) Reserve(ctx context.Context, req *inventoryv1.ReserveRequest) (*inventoryv1.ReserveResponse, error) {
+	orderID, err := parseUUID("order_id", req.GetOrderId())
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	items := make([]inventory.Item, len(req.GetItems()))
+	for i, item := range req.GetItems() {
+		productID, err := parseUUID("product_id", item.GetProductId())
+		if err != nil {
+			return nil, s.toGRPCError(ctx, err)
+		}
+		items[i] = inventory.Item{
+			ProductID: productID,
+			Quantity:  int(item.GetQuantity()),
+		}
+	}
+
+	var ttl time.Duration
+
+	if d := req.GetTtl(); d != nil {
+		if err := d.CheckValid(); err != nil {
+			return nil, status.Error(
+				codes.InvalidArgument,
+				"invalid ttl",
+			)
+		}
+
+		ttl = d.AsDuration()
+	}
+
+	reservation, err := s.svc.Reserve(ctx, orderID, items, ttl)
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	return &inventoryv1.ReserveResponse{
+		Reservation: toProtoReservation(reservation),
+	}, nil
+}
+
+func toProtoReservation(r inventory.Reservation) *inventoryv1.Reservation {
+	return &inventoryv1.Reservation{
+		Id:        r.ID.String(),
+		OrderId:   r.OrderID.String(),
+		Status:    string(r.Status),
+		CreatedAt: timestamppb.New(r.CreatedAt),
+		ExpiresAt: timestamppb.New(r.ExpiresAt),
+		Items:     toProtoItems(r.Items),
+	}
 }
 
 func toProtoStock(stock inventory.Stock) *inventoryv1.Stock {
@@ -78,6 +131,19 @@ func parseUUID(field, value string) (uuid.UUID, error) {
 		return uuid.Nil, &inventory.ValidationError{Field: field, Message: "must be a valid nonzero UUID"}
 	}
 	return id, nil
+}
+
+func toProtoItems(items []inventory.Item) []*inventoryv1.Item {
+	result := make([]*inventoryv1.Item, len(items))
+
+	for i, item := range items {
+		result[i] = &inventoryv1.Item{
+			ProductId: item.ProductID.String(),
+			Quantity:  int32(item.Quantity),
+		}
+	}
+
+	return result
 }
 
 func (s *Server) toGRPCError(ctx context.Context, err error) error {
@@ -101,6 +167,17 @@ func (s *Server) toGRPCError(ctx context.Context, err error) error {
 
 	case errors.Is(err, inventory.ErrStockTooLow):
 		return status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, inventory.ErrInsufficientStock):
+		return status.Error(codes.ResourceExhausted, err.Error())
+
+	case errors.Is(err, inventory.ErrReservationNotFound):
+		return status.Error(codes.NotFound, err.Error())
+
+	case errors.Is(err, inventory.ErrReservationClosed):
+		return status.Error(codes.FailedPrecondition, err.Error())
+
+	case errors.Is(err, inventory.ErrReservationConflict):
+		return status.Error(codes.AlreadyExists, err.Error())
 
 	default:
 		s.log.ErrorContext(ctx, "inventory grpc request failed", "err", err)
