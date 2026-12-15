@@ -48,6 +48,10 @@ func (s *Server) SetStock(ctx context.Context, req *inventoryv1.SetStockRequest)
 
 }
 
+func (s *Server) GetStock(ctx context.Context, req *inventoryv1.GetStockRequest) (*inventoryv1.GetStockResponse, error) {
+
+}
+
 func toProtoStock(stock inventory.Stock) *inventoryv1.Stock {
 	return &inventoryv1.Stock{
 		ProductId: stock.ProductID.String(),
