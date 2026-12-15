@@ -49,7 +49,17 @@ func (s *Server) SetStock(ctx context.Context, req *inventoryv1.SetStockRequest)
 }
 
 func (s *Server) GetStock(ctx context.Context, req *inventoryv1.GetStockRequest) (*inventoryv1.GetStockResponse, error) {
+	pid, err := parseUUID("product_id", req.GetProductId())
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
 
+	stock, err := s.svc.GetStock(ctx, pid)
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	return &inventoryv1.GetStockResponse{Stock: toProtoStock(stock)}, nil
 }
 
 func toProtoStock(stock inventory.Stock) *inventoryv1.Stock {
