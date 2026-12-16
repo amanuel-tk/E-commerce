@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/amanuel-tk/E-commerce/pkg/grpcx"
 	"github.com/amanuel-tk/E-commerce/pkg/logger"
@@ -76,8 +77,63 @@ func run() error {
 
 	defer listener.Close()
 
-	lg.Info("inventory grpc server started", "addr", listener.Addr().String())
+	expiry := inventory.NewExpiryWorker(inventoryRepo, lg, cfg.ExpiryInterval, cfg.ExpiryBatch)
 
-	return grpcSrv.Serve(listener)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		expiry.Run(ctx)
+	}()
+
+	defer func() {
+		stop()
+		<-workerDone
+	}()
+
+	serverErr := make(chan error, 1)
+
+	go func() {
+		lg.Info("inventory grpc server started", "addr", listener.Addr().String())
+		serverErr <- grpcSrv.Serve(listener)
+	}()
+
+	var runErr error
+
+	select {
+	case err := <-serverErr:
+		if err != nil {
+			runErr = fmt.Errorf("grpc server: %w", err)
+			lg.Error("grpc server failed", "err", err)
+
+		}
+
+	case <-ctx.Done():
+		lg.Info("shutting down inventory grpc server")
+
+	}
+	stop()
+	shutdownDone := make(chan struct{})
+
+	go func() {
+		grpcSrv.GracefulStop()
+		close(shutdownDone)
+	}()
+
+	// Wait for graceful shutdown or timeout.
+	select {
+	case <-shutdownDone:
+		lg.Info("grpc server stopped gracefully")
+
+	case <-time.After(10 * time.Second):
+		lg.Warn("graceful shutdown timeout, forcing shutdown")
+		grpcSrv.Stop()
+	}
+
+	// Wait for expiry worker.
+	<-workerDone
+
+	lg.Info("inventory service stopped")
+
+	return runErr
 
 }
