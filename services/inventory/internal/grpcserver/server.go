@@ -104,6 +104,19 @@ func (s *Server) Reserve(ctx context.Context, req *inventoryv1.ReserveRequest) (
 	}, nil
 }
 
+func (s *Server) Commit(ctx context.Context, req *inventoryv1.CommitRequest) (*inventoryv1.CommitResponse, error) {
+	orderId, err := parseUUID("order_id", req.GetOrderId())
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	err = s.svc.Commit(ctx, orderId)
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	return &inventoryv1.CommitResponse{}, nil
+}
 func toProtoReservation(r inventory.Reservation) *inventoryv1.Reservation {
 	return &inventoryv1.Reservation{
 		Id:        r.ID.String(),
