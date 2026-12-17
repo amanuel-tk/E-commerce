@@ -9,8 +9,8 @@ import (
 )
 
 type Store interface {
-	SetStock(ctx context.Context, productID uuid.UUID, actorID uuid.UUID, isAdmin bool, onHand int) (Stock, error)
-	GetStock(ctx context.Context, productID uuid.UUID, actorID uuid.UUID, isAdmin bool) (Stock, error)
+	SetStock(ctx context.Context, productID uuid.UUID, onHand int) (Stock, error)
+	GetStock(ctx context.Context, productID uuid.UUID) (Stock, error)
 	Reserve(ctx context.Context, orderID uuid.UUID, items []Item, ttl time.Duration) (Reservation, bool, error)
 	Commit(ctx context.Context, orderID uuid.UUID) error
 	Release(ctx context.Context, orderID uuid.UUID) error
@@ -35,32 +35,21 @@ const (
 	maxQuantity = 1000
 )
 
-func (s *Service) SetStock(ctx context.Context, actor Actor, productID uuid.UUID, onHand int) (Stock, error) {
-	if actor.ID == uuid.Nil {
-		return Stock{}, invalid("actor_id", "is required")
-	}
-
+func (s *Service) SetStock(ctx context.Context, productID uuid.UUID, onHand int) (Stock, error) {
 	if productID == uuid.Nil {
 		return Stock{}, invalid("product_id", "is required")
 	}
-
 	if onHand < 0 || onHand > maxStock {
 		return Stock{}, invalid("on_hand", "must be between 0 and 1000000")
 	}
-
-	return s.store.SetStock(ctx, productID, actor.ID, actor.IsAdmin, onHand)
+	return s.store.SetStock(ctx, productID, onHand)
 }
 
-func (s *Service) GetStock(ctx context.Context, actor Actor, productID uuid.UUID) (Stock, error) {
-	if actor.ID == uuid.Nil {
-		return Stock{}, invalid("actor_id", "is required")
-	}
-
+func (s *Service) GetStock(ctx context.Context, productID uuid.UUID) (Stock, error) {
 	if productID == uuid.Nil {
 		return Stock{}, invalid("product_id", "is required")
 	}
-
-	return s.store.GetStock(ctx, productID, actor.ID, actor.IsAdmin)
+	return s.store.GetStock(ctx, productID)
 }
 
 func mergeItems(items []Item) ([]Item, error) {
