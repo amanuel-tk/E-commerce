@@ -40,50 +40,33 @@ func scanStock(row pgx.Row) (Stock, error) {
 
 func mapStockErr(err error) error {
 	var pgErr *pgconn.PgError
-
 	if errors.As(err, &pgErr) && pgErr.Code == "23514" {
 		switch pgErr.ConstraintName {
-		case "stock_items_on_hand_nonneg",
-			"stock_items_reserved_lte_on_hand":
+		case "stock_on_hand_nonneg", "stock_reserved_le_hand":
 			return ErrStockTooLow
 		}
 	}
 	return err
 }
 
-func (r *Repository) SetStock(ctx context.Context, productID uuid.UUID, actorID uuid.UUID, isAdmin bool, onHand int) (Stock, error) {
-	stock, err := scanStock(
-		r.db.QueryRow(ctx, ` WITH permitted_product AS ( SELECT id FROM products WHERE id = $1 AND ( owner_id = $2 OR $3::boolean ) FOR SHARE ) INSERT INTO stock_items AS s ( product_id, on_hand ) SELECT id, $4 FROM permitted_product ON CONFLICT (product_id) DO UPDATE SET on_hand = EXCLUDED.on_hand, updated_at = now() RETURNING s.product_id, s.on_hand, s.reserved, s.updated_at`,
-			productID,
-			actorID,
-			isAdmin,
-			onHand,
-		),
-	)
-
+func (r *Repository) SetStock(ctx context.Context, productID uuid.UUID, onHand int) (Stock, error) {
+	stock, err := scanStock(r.db.QueryRow(ctx, `
+		INSERT INTO stock_items AS s (product_id, on_hand)
+		VALUES ($1, $2)
+		ON CONFLICT (product_id) DO UPDATE
+		SET on_hand = EXCLUDED.on_hand, updated_at = now()
+		RETURNING s.product_id, s.on_hand, s.reserved, s.updated_at`,
+		productID, onHand))
 	if err != nil {
 		return Stock{}, fmt.Errorf("set stock: %w", mapStockErr(err))
 	}
-
 	return stock, nil
 }
 
-func (r *Repository) GetStock(ctx context.Context, productID uuid.UUID, actorID uuid.UUID, isAdmin bool) (Stock, error) {
-	return scanStock(
-		r.db.QueryRow(ctx, `
-			SELECT
-				s.product_id,
-				s.on_hand,
-				s.reserved,
-				s.updated_at
-			FROM stock_items s
-			JOIN products p ON p.id = s.product_id
-			WHERE p.id = $1
-			  AND (
-			      p.owner_id = $2
-			      OR $3::boolean
-			  )
-		`, productID, actorID, isAdmin))
+func (r *Repository) GetStock(ctx context.Context, productID uuid.UUID) (Stock, error) {
+	return scanStock(r.db.QueryRow(ctx, `
+		SELECT product_id, on_hand, reserved, updated_at
+		FROM stock_items WHERE product_id = $1`, productID))
 }
 
 func rollback(ctx context.Context, tx pgx.Tx) {

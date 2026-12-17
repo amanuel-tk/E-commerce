@@ -8,11 +8,6 @@ import (
 	"github.com/google/uuid"
 )
 
-type Actor struct {
-	ID      uuid.UUID
-	IsAdmin bool
-}
-
 type Stock struct {
 	ProductID uuid.UUID
 	OnHand    int
