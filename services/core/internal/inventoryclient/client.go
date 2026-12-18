@@ -16,9 +16,9 @@ type Client struct {
 	client inventoryv1.InventoryServiceClient
 }
 
-func NewClient(conn *grpc.ClientConnInterface) *Client {
+func NewClient(conn grpc.ClientConnInterface) *Client {
 	return &Client{
-		client: inventoryv1.NewInventoryServiceClient(*conn),
+		client: inventoryv1.NewInventoryServiceClient(conn),
 	}
 }
 
@@ -41,22 +41,34 @@ func (c *Client) SetStock(ctx context.Context, productID uuid.UUID, onHand int) 
 
 }
 
+func (c *Client) GetStock(ctx context.Context, productID uuid.UUID) (stock.Level, error) {
+	req := &inventoryv1.GetStockRequest{
+		ProductId: productID.String(),
+	}
+	resp, err := c.client.GetStock(ctx, req)
+	if err != nil {
+		return stock.Level{}, fmt.Errorf("failed to get stock: %w", err)
+	}
+
+	return toStockLevel(resp.GetStock())
+}
+
 func toStockLevel(s *inventoryv1.Stock) (stock.Level, error) {
 	if s == nil {
 		return stock.Level{}, fmt.Errorf("missing stock response")
 	}
 
-	productId, err := uuid.Parse(s.GetProductId())
+	productID, err := uuid.Parse(s.GetProductId())
 
-	if err != nil || productId == uuid.Nil {
+	if err != nil || productID == uuid.Nil {
 		return stock.Level{}, fmt.Errorf("invalid product_id in stock response")
 	}
 	if err := s.GetUpdatedAt().CheckValid(); err != nil {
-		return stock.Level{}, fmt.Errorf("invalid update_at %w", err)
+		return stock.Level{}, fmt.Errorf("invalid update_at: %w", err)
 	}
 
 	return stock.Level{
-		ProductID: productId,
+		ProductID: productID,
 		OnHand:    int(s.GetOnHand()),
 		Reserved:  int(s.GetReserved()),
 		Available: int(s.GetAvailable()),
