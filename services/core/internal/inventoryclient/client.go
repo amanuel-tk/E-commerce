@@ -4,17 +4,25 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"time"
 
 	inventoryv1 "github.com/amanuel-tk/E-commerce/proto/inventory/v1"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/order"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/stock"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 type Client struct {
 	client inventoryv1.InventoryServiceClient
 }
+
+var (
+	_ stock.Inventory = (*Client)(nil)
+	_ order.Inventory = (*Client)(nil)
+)
 
 func NewClient(conn grpc.ClientConnInterface) *Client {
 	return &Client{
@@ -51,6 +59,57 @@ func (c *Client) GetStock(ctx context.Context, productID uuid.UUID) (stock.Level
 	}
 
 	return toStockLevel(resp.GetStock())
+}
+
+func (c *Client) Reserve(ctx context.Context, orderID uuid.UUID, items []order.StockItem, ttl time.Duration,
+) error {
+	protoItems := make([]*inventoryv1.Item, len(items))
+
+	for i, item := range items {
+		if item.Quantity <= 0 || item.Quantity > math.MaxInt32 {
+			return fmt.Errorf("invalid quantity: %d", item.Quantity)
+		}
+
+		protoItems[i] = &inventoryv1.Item{
+			ProductId: item.ProductID.String(),
+			Quantity:  int32(item.Quantity),
+		}
+	}
+
+	req := &inventoryv1.ReserveRequest{
+		OrderId: orderID.String(),
+		Items:   protoItems,
+		Ttl:     durationpb.New(ttl),
+	}
+
+	_, err := c.client.Reserve(ctx, req)
+	if err != nil {
+		return fmt.Errorf("failed to reserve stock: %w", err)
+	}
+
+	return nil
+}
+
+func (c *Client) Commit(ctx context.Context, orderID uuid.UUID) error {
+	_, err := c.client.Commit(ctx, &inventoryv1.CommitRequest{
+		OrderId: orderID.String(),
+	})
+	if err != nil {
+		return fmt.Errorf("failed to commit reservation: %w", err)
+	}
+
+	return nil
+}
+
+func (c *Client) Release(ctx context.Context, orderID uuid.UUID) error {
+	_, err := c.client.Release(ctx, &inventoryv1.ReleaseRequest{
+		OrderId: orderID.String(),
+	})
+	if err != nil {
+		return fmt.Errorf("failed to release reservation: %w", err)
+	}
+
+	return nil
 }
 
 func toStockLevel(s *inventoryv1.Stock) (stock.Level, error) {
