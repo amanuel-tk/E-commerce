@@ -16,7 +16,8 @@ import (
 )
 
 type Client struct {
-	client inventoryv1.InventoryServiceClient
+	client  inventoryv1.InventoryServiceClient
+	timeout time.Duration
 }
 
 var (
@@ -24,15 +25,18 @@ var (
 	_ order.Inventory = (*Client)(nil)
 )
 
-func NewClient(conn grpc.ClientConnInterface) *Client {
+func NewClient(conn grpc.ClientConnInterface, timeout time.Duration) *Client {
 	return &Client{
-		client: inventoryv1.NewInventoryServiceClient(conn),
+		client:  inventoryv1.NewInventoryServiceClient(conn),
+		timeout: timeout,
 	}
 }
 
 func (c *Client) SetStock(ctx context.Context, productID uuid.UUID, onHand int) (stock.Level, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
 	if onHand < 0 || onHand > math.MaxInt32 {
-		return stock.Level{}, fmt.Errorf("invalid onHand value: %d", onHand)
+		return stock.Level{}, fmt.Errorf("%w: invalid on_hand: %d", stock.ErrInvalid, onHand)
 	}
 	quantity := int32(onHand)
 	req := &inventoryv1.SetStockRequest{
@@ -42,7 +46,7 @@ func (c *Client) SetStock(ctx context.Context, productID uuid.UUID, onHand int) 
 
 	resp, err := c.client.SetStock(ctx, req)
 	if err != nil {
-		return stock.Level{}, fmt.Errorf("failed to set stock: %w", err)
+		return stock.Level{}, mapStockError(err)
 	}
 
 	return toStockLevel(resp.GetStock())
@@ -50,24 +54,27 @@ func (c *Client) SetStock(ctx context.Context, productID uuid.UUID, onHand int) 
 }
 
 func (c *Client) GetStock(ctx context.Context, productID uuid.UUID) (stock.Level, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
 	req := &inventoryv1.GetStockRequest{
 		ProductId: productID.String(),
 	}
 	resp, err := c.client.GetStock(ctx, req)
 	if err != nil {
-		return stock.Level{}, fmt.Errorf("failed to get stock: %w", err)
+		return stock.Level{}, mapStockError(err)
 	}
 
 	return toStockLevel(resp.GetStock())
 }
 
-func (c *Client) Reserve(ctx context.Context, orderID uuid.UUID, items []order.StockItem, ttl time.Duration,
-) error {
+func (c *Client) Reserve(ctx context.Context, orderID uuid.UUID, items []order.StockItem, ttl time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
 	protoItems := make([]*inventoryv1.Item, len(items))
 
 	for i, item := range items {
 		if item.Quantity <= 0 || item.Quantity > math.MaxInt32 {
-			return fmt.Errorf("invalid quantity: %d", item.Quantity)
+			return fmt.Errorf("%w: invalid quantity: %d", order.ErrInvalidRequest, item.Quantity)
 		}
 
 		protoItems[i] = &inventoryv1.Item{
@@ -84,29 +91,33 @@ func (c *Client) Reserve(ctx context.Context, orderID uuid.UUID, items []order.S
 
 	_, err := c.client.Reserve(ctx, req)
 	if err != nil {
-		return fmt.Errorf("failed to reserve stock: %w", err)
+		return mapOrderError(err)
 	}
 
 	return nil
 }
 
 func (c *Client) Commit(ctx context.Context, orderID uuid.UUID) error {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
 	_, err := c.client.Commit(ctx, &inventoryv1.CommitRequest{
 		OrderId: orderID.String(),
 	})
 	if err != nil {
-		return fmt.Errorf("failed to commit reservation: %w", err)
+		return mapOrderError(err)
 	}
 
 	return nil
 }
 
 func (c *Client) Release(ctx context.Context, orderID uuid.UUID) error {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
 	_, err := c.client.Release(ctx, &inventoryv1.ReleaseRequest{
 		OrderId: orderID.String(),
 	})
 	if err != nil {
-		return fmt.Errorf("failed to release reservation: %w", err)
+		return mapOrderError(err)
 	}
 
 	return nil
