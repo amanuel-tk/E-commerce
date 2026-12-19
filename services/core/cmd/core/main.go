@@ -15,7 +15,9 @@ import (
 	"github.com/amanuel-tk/E-commerce/services/core/internal/catalog"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/config"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/database"
-	"github.com/amanuel-tk/E-commerce/services/core/internal/inventory"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/inventoryclient"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/amanuel-tk/E-commerce/services/core/internal/order"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/payment"
@@ -105,16 +107,20 @@ func run() error {
 	catalogSvc := catalog.NewService(catalogRepo)
 	catalogHandler := catalog.NewHandler(catalogSvc, lg)
 
-	inventoryRepo := inventory.NewRepository(db)
-	inventorySvc := inventory.NewService(inventoryRepo)
+	inventoryConn, err := grpc.NewClient(cfg.InventoryGRPCAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 
-	stockSvc := stock.NewService(catalogSvc, stockInventory{inventorySvc})
+	if err != nil {
+		return fmt.Errorf("error initializing inventory grpc client: %w", err)
+	}
+
+	defer inventoryConn.Close()
+
+	inventoryClient := inventoryclient.NewClient(inventoryConn, cfg.InventoryRPCTimeout)
+
+	lg.Info("inventory grpc client initialized", "addr", cfg.InventoryGRPCAddr, "timeout", cfg.InventoryRPCTimeout)
+
+	stockSvc := stock.NewService(catalogSvc, inventoryClient)
 	stockHandler := stock.NewHandler(stockSvc, lg)
-
-	expiryWorker := inventory.NewExpiryWorker(inventoryRepo, lg, 30*time.Second, 100)
-
-	expiryCtx, cancelExpiry := context.WithCancel(ctx)
-	expiryDone := make(chan struct{})
 
 	paymentRepo := payment.NewRepository(db)
 	paymentSvc := payment.NewService(paymentRepo, payment.NewFake(cfg.PublicBaseURL))
@@ -125,20 +131,17 @@ func run() error {
 	}
 
 	orderRepo := order.NewRepository(db)
-	orderSvc := order.NewService(orderRepo, catalogSvc, orderInventory{inventorySvc}, paymentSvc, order.Config{ReserveTTL: 15 * time.Minute}, lg)
+	orderSvc := order.NewService(
+		orderRepo,
+		catalogSvc,
+		inventoryClient,
+		paymentSvc,
+		order.Config{ReserveTTL: 15 * time.Minute},
+		lg,
+	)
 	orderHandler := order.NewHandler(orderSvc, lg)
 
 	paymentSvc.SetOnResult(orderSvc.HandlePaymentResult)
-
-	go func() {
-		defer close(expiryDone)
-		expiryWorker.Run(expiryCtx)
-	}()
-
-	defer func() {
-		cancelExpiry()
-		<-expiryDone
-	}()
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
