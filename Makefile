@@ -45,21 +45,24 @@ migrate-down:
 INVENTORY_DB_URL      = postgres://$(CORE_POSTGRES_USER):$(CORE_POSTGRES_PASSWORD)@localhost:$(CORE_POSTGRES_PORT)/inventory?sslmode=disable
 INVENTORY_TEST_DB_URL = postgres://$(CORE_POSTGRES_USER):$(CORE_POSTGRES_PASSWORD)@localhost:$(CORE_POSTGRES_PORT)/inventory_test?sslmode=disable
 
-.PHONY: inventory-db-create inventory-migrate-up run-inventory test-inventory
+.PHONY: inventory-db-create inventory-migrate-up inventory-test-migrate-up run-inventory test-inventory
 
 inventory-db-create:
 	-$(COMPOSE) exec postgres psql -U $(CORE_POSTGRES_USER) -d $(CORE_POSTGRES_DB) -c "CREATE DATABASE inventory;"
 	-$(COMPOSE) exec postgres psql -U $(CORE_POSTGRES_USER) -d $(CORE_POSTGRES_DB) -c "CREATE DATABASE inventory_test;"
 
 inventory-migrate-up:
-	migrate -path services/inventory/migrations -database "$(INVENTORY_DB_URL)" up
+	@migrate -path services/inventory/migrations -database "$(INVENTORY_DB_URL)" up
+
+inventory-test-migrate-up:
+	@migrate -path services/inventory/migrations -database "$(INVENTORY_TEST_DB_URL)" up
 
 run-inventory:
 	go run ./services/inventory/cmd/inventory
-	
+
 test-inventory: export TEST_DATABASE_URL = $(INVENTORY_TEST_DB_URL)
-test-inventory:
-	go test -race -count=1 ./services/inventory/...
+test-inventory: inventory-test-migrate-up
+	go test -race -v -count=1 ./services/inventory/...
 
 .PHONY: test-payment
 
