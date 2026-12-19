@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/amanuel-tk/E-commerce/services/core/internal/catalog"
-	"github.com/amanuel-tk/E-commerce/services/core/internal/inventory"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/payment"
 )
 
@@ -112,8 +111,8 @@ func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, key string, in
 	}
 	if err := s.inventory.Reserve(ctx, o.ID, stock, s.ttl); err != nil {
 		s.moveAfterFailure(ctx, o.ID, StatusRejected, false)
-		if errors.Is(err, inventory.ErrInsufficientStock) {
-			return CheckoutResult{}, fmt.Errorf("%w: %v", ErrOutOfStock, err)
+		if errors.Is(err, ErrOutOfStock) {
+			return CheckoutResult{}, err
 		}
 		return CheckoutResult{}, fmt.Errorf("reserve stock: %w", err)
 	}
