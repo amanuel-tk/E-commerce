@@ -113,19 +113,36 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	switch {
 	case errors.Is(err, ErrMissingIdempotencyKey):
 		httpx.WriteError(w, http.StatusBadRequest, err.Error())
+
 	case errors.Is(err, ErrInvalidRequest),
 		errors.Is(err, ErrProductNotFound),
 		errors.Is(err, ErrProductInactive),
 		errors.Is(err, ErrOwnProduct),
 		errors.Is(err, ErrMixedCurrency):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, err.Error())
-	case errors.Is(err, ErrOutOfStock), errors.Is(err, ErrIdempotencyConflict):
+
+	case errors.Is(err, ErrOutOfStock),
+		errors.Is(err, ErrIdempotencyConflict):
 		httpx.WriteError(w, http.StatusConflict, err.Error())
+
+	case errors.Is(err, ErrReservationClosed):
+		httpx.WriteError(w, http.StatusConflict, "reservation expired or released")
+
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not found")
+
+	case errors.Is(err, ErrInventoryUnavailable):
+		h.log.ErrorContext(r.Context(), "inventory unavailable", "err", err)
+		httpx.WriteError(w, http.StatusServiceUnavailable, "inventory service unavailable")
+
+	case errors.Is(err, ErrInventoryTimeout):
+		h.log.ErrorContext(r.Context(), "inventory timeout", "err", err)
+		httpx.WriteError(w, http.StatusGatewayTimeout, "inventory service timeout")
+
 	case errors.Is(err, ErrPaymentUnavailable):
 		h.log.ErrorContext(r.Context(), "payment unavailable", "err", err)
 		httpx.WriteError(w, http.StatusBadGateway, "payment is unavailable, try again later")
+
 	default:
 		h.log.ErrorContext(r.Context(), "unhandled error", "err", err)
 		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
