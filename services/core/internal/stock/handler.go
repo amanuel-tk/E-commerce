@@ -89,10 +89,21 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	switch {
 	case errors.Is(err, ErrInvalid):
 		httpx.WriteError(w, http.StatusUnprocessableEntity, err.Error())
+
 	case errors.Is(err, ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not found")
+
 	case errors.Is(err, ErrStockTooLow):
 		httpx.WriteError(w, http.StatusConflict, err.Error())
+
+	case errors.Is(err, ErrUnavailable):
+		h.log.ErrorContext(r.Context(), "inventory unavailable", "err", err)
+		httpx.WriteError(w, http.StatusServiceUnavailable, "inventory service unavailable")
+
+	case errors.Is(err, ErrTimeout):
+		h.log.ErrorContext(r.Context(), "inventory timeout", "err", err)
+		httpx.WriteError(w, http.StatusGatewayTimeout, "inventory service timeout")
+
 	default:
 		h.log.ErrorContext(r.Context(), "stock request failed", "err", err)
 		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
