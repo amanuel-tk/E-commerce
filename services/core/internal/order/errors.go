@@ -13,4 +13,8 @@ var (
 	ErrMixedCurrency         = errors.New("order: all products must use the same currency")
 	ErrOutOfStock            = errors.New("order: not enough stock")
 	ErrPaymentUnavailable    = errors.New("order: payment is unavailable")
+	ErrReservationClosed     = errors.New("order: reservation expired or released")
+
+	ErrInventoryUnavailable = errors.New("order: inventory service unavailable")
+	ErrInventoryTimeout     = errors.New("order: inventory service timeout")
 )

@@ -25,6 +25,11 @@ func mapStockError(err error) error {
 
 	case codes.FailedPrecondition:
 		return stock.ErrStockTooLow
+	case codes.Unavailable:
+		return fmt.Errorf("%w: %w", stock.ErrUnavailable, err)
+
+	case codes.DeadlineExceeded:
+		return fmt.Errorf("%w: %w", stock.ErrTimeout, err)
 
 	default:
 		return err
@@ -44,6 +49,15 @@ func mapOrderError(err error) error {
 
 	case codes.ResourceExhausted:
 		return fmt.Errorf("%w: %s", order.ErrOutOfStock, st.Message())
+
+	case codes.FailedPrecondition:
+		return fmt.Errorf("%w: %w", order.ErrReservationClosed, err)
+
+	case codes.Unavailable:
+		return fmt.Errorf("%w: %w", order.ErrInventoryUnavailable, err)
+
+	case codes.DeadlineExceeded:
+		return fmt.Errorf("%w: %w", order.ErrInventoryTimeout, err)
 
 	default:
 		return err
