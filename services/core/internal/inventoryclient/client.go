@@ -89,12 +89,29 @@ func (c *Client) Reserve(ctx context.Context, orderID uuid.UUID, items []order.S
 		Ttl:     durationpb.New(ttl),
 	}
 
-	_, err := c.client.Reserve(ctx, req)
+	resp, err := c.client.Reserve(ctx, req)
 	if err != nil {
 		return mapOrderError(err)
 	}
 
-	return nil
+	reservation := resp.GetReservation()
+	if reservation == nil {
+		return fmt.Errorf("missing reservation response")
+	}
+
+	switch reservation.GetStatus() {
+	case "held":
+		return nil
+
+	case "expired", "released":
+		return order.ErrReservationClosed
+
+	default:
+		return fmt.Errorf(
+			"unexpected reservation status: %q",
+			reservation.GetStatus(),
+		)
+	}
 }
 
 func (c *Client) Commit(ctx context.Context, orderID uuid.UUID) error {
