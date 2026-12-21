@@ -66,9 +66,11 @@ type CheckoutResult struct {
 
 func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, key string, input []ItemInput) (CheckoutResult, error) {
 	key = strings.TrimSpace(key)
+
 	if key == "" {
 		return CheckoutResult{}, ErrMissingIdempotencyKey
 	}
+
 	if len(key) > maxKeyLen {
 		return CheckoutResult{}, fmt.Errorf("%w: Idempotency-Key is longer than %d", ErrInvalidRequest, maxKeyLen)
 	}
@@ -79,11 +81,15 @@ func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, key string, in
 	}
 
 	existing, err := s.store.GetByUserKey(ctx, userID, key)
+
 	switch {
 	case err == nil:
 		return s.replay(ctx, existing, items)
+
 	case !errors.Is(err, ErrNotFound):
-		return CheckoutResult{}, fmt.Errorf("find order by key: %w", err)
+		return CheckoutResult{}, fmt.Errorf(
+			"find order by key: %w", err,
+		)
 	}
 
 	lines, total, currency, err := s.price(ctx, userID, items)
@@ -101,36 +107,78 @@ func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, key string, in
 	if err != nil {
 		return CheckoutResult{}, fmt.Errorf("create order: %w", err)
 	}
+
 	if !created {
 		return s.replay(ctx, o, items)
 	}
 
-	stock := make([]StockItem, len(items))
-	for i, it := range items {
-		stock[i] = StockItem{ProductID: it.ProductID, Quantity: it.Quantity}
+	return s.continueCheckout(ctx, o)
+}
+
+func (s *Service) continueCheckout(ctx context.Context, o Order) (CheckoutResult, error) {
+	if o.Status != StatusPending && o.Status != StatusAwaitingPayment {
+		return CheckoutResult{Order: o}, nil
 	}
-	if err := s.inventory.Reserve(ctx, o.ID, stock, s.ttl); err != nil {
-		s.moveAfterFailure(ctx, o.ID, StatusRejected, false)
-		if errors.Is(err, ErrOutOfStock) {
-			return CheckoutResult{}, err
+
+	items := make([]StockItem, len(o.Items))
+
+	for i, item := range o.Items {
+		items[i] = StockItem{
+			ProductID: item.ProductID,
+			Quantity:  item.Quantity,
 		}
+	}
+
+	if err := s.inventory.Reserve(ctx, o.ID, items, s.ttl); err != nil {
+		switch {
+		case errors.Is(err, ErrOutOfStock), errors.Is(err, ErrInvalidRequest), errors.Is(err, ErrReservationClosed):
+			if o.Status == StatusPending {
+				s.moveAfterFailure(ctx, o.ID, StatusRejected, false)
+			}
+		default:
+			s.log.WarnContext(ctx, "reservation outcome uncertain", "order_id", o.ID, "err", err)
+		}
+
 		return CheckoutResult{}, fmt.Errorf("reserve stock: %w", err)
+	}
+
+	if o.Status == StatusPending {
+		_, err := s.store.Transition(ctx, o.ID, []Status{StatusPending}, StatusAwaitingPayment)
+		if err != nil {
+			return CheckoutResult{}, fmt.Errorf(
+				"set awaiting_payment: %w", err,
+			)
+		}
+	}
+
+	o, err := s.store.GetByID(ctx, o.ID)
+	if err != nil {
+		return CheckoutResult{}, fmt.Errorf("reload order: %w", err)
+	}
+
+	if o.Status != StatusAwaitingPayment {
+		return CheckoutResult{Order: o}, nil
 	}
 
 	pay, err := s.payments.CreatePayment(ctx, o.ID, o.TotalMinor, o.Currency)
 	if err != nil {
-		s.moveAfterFailure(ctx, o.ID, StatusCancelled, true)
-		return CheckoutResult{}, fmt.Errorf("%w: %v", ErrPaymentUnavailable, err)
-	}
-	if _, err := s.store.Transition(ctx, o.ID, []Status{StatusPending}, StatusAwaitingPayment); err != nil {
-		return CheckoutResult{}, fmt.Errorf("set awaiting_payment: %w", err)
+		return CheckoutResult{}, fmt.Errorf(
+			"%w: %v", ErrPaymentUnavailable, err,
+		)
 	}
 
 	o, err = s.store.GetByID(ctx, o.ID)
 	if err != nil {
 		return CheckoutResult{}, fmt.Errorf("reload order: %w", err)
 	}
-	return CheckoutResult{Order: o, PaymentURL: pay.CheckoutURL}, nil
+
+	res := CheckoutResult{Order: o}
+
+	if o.Status == StatusAwaitingPayment && pay.Status == payment.StatusPending {
+		res.PaymentURL = pay.CheckoutURL
+	}
+
+	return res, nil
 }
 
 func mergeItems(in []ItemInput) ([]ItemInput, error) {
@@ -169,16 +217,16 @@ func (s *Service) replay(ctx context.Context, existing Order, items []ItemInput)
 	if !sameItems(existing.Items, items) {
 		return CheckoutResult{}, ErrIdempotencyConflict
 	}
-	res := CheckoutResult{Order: existing}
-	if existing.Status == StatusAwaitingPayment {
-		pay, err := s.payments.CreatePayment(ctx, existing.ID, existing.TotalMinor, existing.Currency)
-		if err != nil {
-			s.log.WarnContext(ctx, "payment url for replay", "order_id", existing.ID, "err", err)
-		} else {
-			res.PaymentURL = pay.CheckoutURL
-		}
+
+	switch existing.Status {
+	case StatusPending, StatusAwaitingPayment:
+		return s.continueCheckout(ctx, existing)
+
+	default:
+		return CheckoutResult{
+			Order: existing,
+		}, nil
 	}
-	return res, nil
 }
 
 func sameItems(saved []OrderItem, want []ItemInput) bool {
