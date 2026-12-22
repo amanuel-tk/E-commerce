@@ -2,6 +2,7 @@
 
 COMPOSE        = docker compose --env-file .env -f deploy/compose.yaml
 MIGRATIONS_DIR = services/core/migrations
+PAYMENT_DIR = services/payment/migrations
 DB_URL         = postgres://$(CORE_POSTGRES_USER):$(CORE_POSTGRES_PASSWORD)@localhost:$(CORE_POSTGRES_PORT)/$(CORE_POSTGRES_DB)?sslmode=disable
 
 .PHONY: up down reset logs ps run test psql \
@@ -64,7 +65,25 @@ test-inventory: export TEST_DATABASE_URL = $(INVENTORY_TEST_DB_URL)
 test-inventory: inventory-test-migrate-up
 	go test -race -v -count=1 ./services/inventory/...
 
-.PHONY: test-payment
+.PHONY: payment-db-create payment-create payment-migrate-up payment-test-migrate-up run-payment test-payment
 
+payment-db-create:
+	-$(COMPOSE) exec postgres psql -U $(CORE_POSTGRES_USER) -d $(CORE_POSTGRES_DB) -c "CREATE DATABASE payment;"
+	-$(COMPOSE) exec postgres psql -U $(CORE_POSTGRES_USER) -d $(CORE_POSTGRES_DB) -c "CREATE DATABASE payment_test;"
+
+payment-create:
+	$(if $(name),,$(error usage: make payment-create name=create_payment))
+	migrate create -ext sql -dir $(PAYMENT_DIR) -seq $(name)
+
+payment-migrate-up:
+	@migrate -path $(PAYMENT_DIR) -database "$(PAYMENT_DB_URL)" up
+
+payment-test-migrate-up:
+	@migrate -path $(PAYMENT_DIR) -database "$(PAYMENT_TEST_DB_URL)" up
+
+run-payment:
+	go run ./services/payment/cmd/payment
+
+test-payment: export TEST_DATABASE_URL = $(PAYMENT_TEST_DB_URL)
 test-payment:
-	go test -race -v -count=1 ./services/core/internal/payment
+	go test -race -v -count=1 ./services/payment/...
