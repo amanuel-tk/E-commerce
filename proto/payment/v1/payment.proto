@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package payment.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/amanuel-tk/E-commerce/proto/payment/v1;paymentv1";
+
+message Payment {
+  string id = 1;
+  string order_id = 2;
+  string provider = 3;
+  string provider_ref = 4;
+  string checkout_url = 5;
+  int64 amount_minor = 6;
+  string currency = 7;
+  string status = 8;
+  google.protobuf.Timestamp created_at = 9;
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+message CreatePaymentRequest {
+  string order_id = 1;
+  string amount_minor = 2;
+  string currency = 3;
+}
+
+message CreatePaymentResponse {
+  Payment payment = 1;
+}
+
+message GetPaymentByOrderIdRequest {
+  string order_id = 1;
+}
+
+message GetPaymentByOrderIdResponse {
+  Payment payment = 1;
+}
+
+message GetPaymentByProviderRefRequest {
+  string provider_ref = 1;
+}
+
+message GetPaymentByProviderRefResponse {
+  Payment payment = 1;
+}
+
+message MarkSucceededRequest {
+  string payment_id = 1;
+}
+message MarkSucceededResponse {
+  bool changed = 1;
+  string order_id = 2;
+}
+
+message MarkFailedRequest {
+  string payment_id = 1;
+}
+
+message MarkFailedResponse {
+  bool changed = 1;
+  string order_id = 2;
+}
+
+service PaymentService {
+  rpc CreatePayment(CreatePaymentRequest) returns (CreatePaymentResponse);
+  rpc GetPaymentByOrderId(GetPaymentByOrderIdRequest) returns (GetPaymentByOrderIdResponse);
+  rpc GetPaymentByProviderRef(GetPaymentByProviderRefRequest) returns (GetPaymentByProviderRefResponse);
+  rpc MarkSucceeded(MarkSucceededRequest) returns (MarkSucceededResponse);
+  rpc MarkFailed(MarkFailedRequest) returns (MarkFailedResponse);
+}
