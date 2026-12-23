@@ -82,6 +82,54 @@ func (s *Server) GetPaymentByProviderRef(ctx context.Context, req *paymentv1.Get
 	}, nil
 }
 
+func (s *Server) MarkSucceeded(ctx context.Context, req *paymentv1.MarkSucceededRequest) (*paymentv1.MarkSucceededResponse, error) {
+	paymentID, err := parseUUID("payment_id", req.GetPaymentId())
+
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "payment_id is required")
+	}
+
+	p, err := s.svc.GetByID(ctx, paymentID)
+
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	changed, err := s.svc.MarkSucceeded(ctx, paymentID)
+
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	return &paymentv1.MarkSucceededResponse{
+		Changed: changed,
+		OrderId: p.OrderID.String(),
+	}, nil
+
+}
+
+func (s *Server) MarkFailed(ctx context.Context, req *paymentv1.MarkFailedRequest) (*paymentv1.MarkFailedResponse, error) {
+	paymentID, err := parseUUID("payment_id", req.GetPaymentId())
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := s.svc.GetByID(ctx, paymentID)
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	changed, err := s.svc.MarkFailed(ctx, paymentID)
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	return &paymentv1.MarkFailedResponse{
+		Changed: changed,
+		OrderId: p.OrderID.String(),
+	}, nil
+}
+
 func parseUUID(field, value string) (uuid.UUID, error) {
 	id, err := uuid.Parse(value)
 	if err != nil || id == uuid.Nil {
