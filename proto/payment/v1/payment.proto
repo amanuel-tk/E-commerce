@@ -21,7 +21,7 @@ message Payment {
 
 message CreatePaymentRequest {
   string order_id = 1;
-  string amount_minor = 2;
+  int64 amount_minor = 2;
   string currency = 3;
 }
 

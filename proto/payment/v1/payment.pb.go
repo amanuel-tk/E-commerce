@@ -141,7 +141,7 @@ func (x *Payment) GetUpdatedAt() *timestamppb.Timestamp {
 type CreatePaymentRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	OrderId       string                 `protobuf:"bytes,1,opt,name=order_id,json=orderId,proto3" json:"order_id,omitempty"`
-	AmountMinor   string                 `protobuf:"bytes,2,opt,name=amount_minor,json=amountMinor,proto3" json:"amount_minor,omitempty"`
+	AmountMinor   int64                  `protobuf:"varint,2,opt,name=amount_minor,json=amountMinor,proto3" json:"amount_minor,omitempty"`
 	Currency      string                 `protobuf:"bytes,3,opt,name=currency,proto3" json:"currency,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -184,11 +184,11 @@ func (x *CreatePaymentRequest) GetOrderId() string {
 	return ""
 }
 
-func (x *CreatePaymentRequest) GetAmountMinor() string {
+func (x *CreatePaymentRequest) GetAmountMinor() int64 {
 	if x != nil {
 		return x.AmountMinor
 	}
-	return ""
+	return 0
 }
 
 func (x *CreatePaymentRequest) GetCurrency() string {
@@ -632,7 +632,7 @@ const file_payment_v1_payment_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"p\n" +
 	"\x14CreatePaymentRequest\x12\x19\n" +
 	"\border_id\x18\x01 \x01(\tR\aorderId\x12!\n" +
-	"\famount_minor\x18\x02 \x01(\tR\vamountMinor\x12\x1a\n" +
+	"\famount_minor\x18\x02 \x01(\x03R\vamountMinor\x12\x1a\n" +
 	"\bcurrency\x18\x03 \x01(\tR\bcurrency\"F\n" +
 	"\x15CreatePaymentResponse\x12-\n" +
 	"\apayment\x18\x01 \x01(\v2\x13.payment.v1.PaymentR\apayment\"7\n" +
