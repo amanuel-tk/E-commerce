@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 
 	paymentv1 "github.com/amanuel-tk/E-commerce/proto/payment/v1"
 	"github.com/amanuel-tk/E-commerce/services/payment/internal/payment"
@@ -40,6 +41,43 @@ func (s *Server) CreatePayment(ctx context.Context, req *paymentv1.CreatePayment
 	}
 
 	return &paymentv1.CreatePaymentResponse{
+		Payment: toProtoPayment(p),
+	}, nil
+}
+
+func (s *Server) GetPaymentByOrderId(ctx context.Context, req *paymentv1.GetPaymentByOrderIdRequest) (*paymentv1.GetPaymentByOrderIdResponse, error) {
+
+	orderID, err := parseUUID("order_id", req.GetOrderId())
+
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := s.svc.GetByOrderID(ctx, orderID)
+
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	return &paymentv1.GetPaymentByOrderIdResponse{
+		Payment: toProtoPayment(p),
+	}, nil
+
+}
+
+func (s *Server) GetPaymentByProviderRef(ctx context.Context, req *paymentv1.GetPaymentByProviderRefRequest) (*paymentv1.GetPaymentByProviderRefResponse, error) {
+	providerRef := strings.TrimSpace(req.GetProviderRef())
+
+	if providerRef == "" {
+		return nil, status.Error(codes.InvalidArgument, "provider_ref is required")
+	}
+	p, err := s.svc.GetByProviderRef(ctx, providerRef)
+
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	return &paymentv1.GetPaymentByProviderRefResponse{
 		Payment: toProtoPayment(p),
 	}, nil
 }
