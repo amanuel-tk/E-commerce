@@ -1,0 +1,100 @@
+package grpcserver
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+
+	paymentv1 "github.com/amanuel-tk/E-commerce/proto/payment/v1"
+	"github.com/amanuel-tk/E-commerce/services/payment/internal/payment"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+type Server struct {
+	paymentv1.UnimplementedPaymentServiceServer
+	svc *payment.Service
+	log *slog.Logger
+}
+
+var _ paymentv1.PaymentServiceServer = (*Server)(nil)
+
+func NewServer(svc *payment.Service, log *slog.Logger) *Server {
+	return &Server{
+		svc: svc,
+		log: log,
+	}
+}
+
+func (s *Server) CreatePayment(ctx context.Context, req *paymentv1.CreatePaymentRequest) (*paymentv1.CreatePaymentResponse, error) {
+	orderID, err := parseUUID("order_id", req.GetOrderId())
+	if err != nil {
+		return nil, err
+	}
+
+	p, err := s.svc.CreatePayment(ctx, orderID, req.GetAmountMinor(), req.GetCurrency())
+	if err != nil {
+		return nil, s.toGRPCError(ctx, err)
+	}
+
+	return &paymentv1.CreatePaymentResponse{
+		Payment: toProtoPayment(p),
+	}, nil
+}
+
+func parseUUID(field, value string) (uuid.UUID, error) {
+	id, err := uuid.Parse(value)
+	if err != nil || id == uuid.Nil {
+		return uuid.Nil, status.Errorf(codes.InvalidArgument, "%s must be a valid nonzero UUID", field)
+	}
+
+	return id, nil
+}
+
+func toProtoPayment(p payment.Payment) *paymentv1.Payment {
+	return &paymentv1.Payment{
+		Id:          p.ID.String(),
+		OrderId:     p.OrderID.String(),
+		Provider:    p.Provider,
+		ProviderRef: p.ProviderRef,
+		CheckoutUrl: p.CheckoutURL,
+		AmountMinor: p.AmountMinor,
+		Currency:    p.Currency,
+		Status:      string(p.Status),
+		CreatedAt:   timestamppb.New(p.CreatedAt),
+		UpdatedAt:   timestamppb.New(p.UpdatedAt),
+	}
+}
+
+func (s *Server) toGRPCError(ctx context.Context, err error) error {
+	switch {
+	case err == nil:
+		return nil
+
+	case errors.Is(err, context.Canceled):
+		return status.Error(codes.Canceled, "request canceled")
+
+	case errors.Is(err, context.DeadlineExceeded):
+		return status.Error(codes.DeadlineExceeded, "deadline exceeded")
+
+	case errors.Is(err, payment.ErrInvalidAmount),
+		errors.Is(err, payment.ErrInvalidCurrency):
+		return status.Error(codes.InvalidArgument, err.Error())
+
+	case errors.Is(err, payment.ErrNotFound):
+		return status.Error(codes.NotFound, "payment not found")
+
+	case errors.Is(err, payment.ErrPaymentConflict):
+		return status.Error(codes.AlreadyExists, err.Error())
+
+	case errors.Is(err, payment.ErrProvider):
+		s.log.ErrorContext(ctx, "payment provider failed", "err", err)
+		return status.Error(codes.Unavailable, "payment provider unavailable")
+
+	default:
+		s.log.ErrorContext(ctx, "payment grpc request failed", "err", err)
+		return status.Error(codes.Internal, "internal server error")
+	}
+}
