@@ -119,7 +119,6 @@ func run() error {
 		close(shutdownDone)
 	}()
 
-	// Wait for graceful shutdown or timeout.
 	select {
 	case <-shutdownDone:
 		lg.Info("grpc server stopped gracefully")
@@ -129,7 +128,6 @@ func run() error {
 		grpcSrv.Stop()
 	}
 
-	// Wait for expiry worker.
 	<-workerDone
 
 	lg.Info("inventory service stopped")
