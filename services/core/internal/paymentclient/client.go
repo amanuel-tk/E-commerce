@@ -42,6 +42,38 @@ func (c *Client) CreatePayment(ctx context.Context, orderID uuid.UUID, amountMin
 
 }
 
+func (c *Client) GetByOrderID(ctx context.Context, orderID uuid.UUID) (payment.Payment, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	req := &paymentv1.GetPaymentByOrderIdRequest{
+		OrderId: orderID.String(),
+	}
+
+	resp, err := c.client.GetPaymentByOrderId(ctx, req)
+	if err != nil {
+		return payment.Payment{}, mapPaymentError(err)
+	}
+
+	return toPayment(resp.GetPayment())
+}
+
+func (c *Client) GetByProviderRef(ctx context.Context, providerRef string) (payment.Payment, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	req := &paymentv1.GetPaymentByProviderRefRequest{
+		ProviderRef: providerRef,
+	}
+
+	resp, err := c.client.GetPaymentByProviderRef(ctx, req)
+	if err != nil {
+		return payment.Payment{}, mapPaymentError(err)
+	}
+
+	return toPayment(resp.GetPayment())
+}
+
 func toPayment(p *paymentv1.Payment) (payment.Payment, error) {
 	if p == nil {
 		return payment.Payment{}, fmt.Errorf("missing payment response")
