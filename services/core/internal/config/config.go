@@ -19,17 +19,24 @@ type Config struct {
 	Env                 string
 	InventoryGRPCAddr   string
 	InventoryRPCTimeout time.Duration
+	PaymentGRPCAddr     string
+	PaymentRPCTimeout   time.Duration
 }
 
 func LoadConfig() (*Config, error) {
 	_ = godotenv.Load()
 
-	inventoryTimeout, err := getEnvDuration(
-		"CORE_INVENTORY_RPC_TIMEOUT",
-		5*time.Second,
-	)
+	inventoryTimeout, err := getEnvDuration("CORE_INVENTORY_RPC_TIMEOUT", 5*time.Second)
 	if err != nil {
 		return nil, err
+	}
+	paymentTimeout, err := time.ParseDuration(getEnv("CORE_PAYMENT_RPC_TIMEOUT", "5s"))
+	if err != nil {
+		return nil, fmt.Errorf("CORE_PAYMENT_RPC_TIMEOUT: %w", err)
+	}
+
+	if paymentTimeout <= 0 {
+		return nil, fmt.Errorf("CORE_PAYMENT_RPC_TIMEOUT must be positive")
 	}
 
 	cfg := &Config{
@@ -43,6 +50,8 @@ func LoadConfig() (*Config, error) {
 		Env:                 getEnv("CORE_ENV", "production"),
 		InventoryGRPCAddr:   getEnv("CORE_INVENTORY_GRPC_ADDR", "127.0.0.1:9090"),
 		InventoryRPCTimeout: inventoryTimeout,
+		PaymentGRPCAddr:     getEnv("CORE_PAYMENT_GRPC_ADDR", "127.0.0.1:9091"),
+		PaymentRPCTimeout:   paymentTimeout,
 	}
 
 	if cfg.DatabaseURL == "" {
