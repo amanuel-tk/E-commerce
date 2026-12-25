@@ -41,12 +41,12 @@ type Service struct {
 	store     Store
 	catalog   *catalog.Service
 	inventory Inventory
-	payments  *payment.Service
+	payments  PaymentGateway
 	ttl       time.Duration
 	log       *slog.Logger
 }
 
-func NewService(store Store, cat *catalog.Service, inv Inventory, pay *payment.Service, cfg Config, log *slog.Logger) *Service {
+func NewService(store Store, cat *catalog.Service, inv Inventory, pay PaymentGateway, cfg Config, log *slog.Logger) *Service {
 	ttl := cfg.ReserveTTL
 	if ttl <= 0 {
 		ttl = defaultTTL
