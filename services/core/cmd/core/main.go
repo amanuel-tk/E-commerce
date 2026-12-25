@@ -16,6 +16,7 @@ import (
 	"github.com/amanuel-tk/E-commerce/services/core/internal/config"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/database"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/inventoryclient"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/paymentclient"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -122,26 +123,37 @@ func run() error {
 	stockSvc := stock.NewService(catalogSvc, inventoryClient)
 	stockHandler := stock.NewHandler(stockSvc, lg)
 
-	paymentRepo := payment.NewRepository(db)
-	paymentSvc := payment.NewService(paymentRepo, payment.NewFake(cfg.PublicBaseURL))
-
-	var paymentHandler *payment.Handler
-	if cfg.Env == "dev" {
-		paymentHandler = payment.NewHandler(paymentSvc, lg)
+	paymentConn, err := grpc.NewClient(cfg.PaymentGRPCAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return fmt.Errorf("error initializing payment grpc client: %w", err)
 	}
+
+	defer paymentConn.Close()
+
+	paymentClient := paymentclient.NewClient(paymentConn, cfg.PaymentRPCTimeout)
+
+	lg.Info("payment grpc client initialized", "addr", cfg.PaymentGRPCAddr, "timeout", cfg.PaymentRPCTimeout)
 
 	orderRepo := order.NewRepository(db)
 	orderSvc := order.NewService(
 		orderRepo,
 		catalogSvc,
 		inventoryClient,
-		paymentSvc,
+		paymentClient,
 		order.Config{ReserveTTL: 15 * time.Minute},
 		lg,
 	)
 	orderHandler := order.NewHandler(orderSvc, lg)
 
-	paymentSvc.SetOnResult(orderSvc.HandlePaymentResult)
+	var paymentHandler *payment.Handler
+
+	if cfg.Env == "dev" {
+		paymentHandler = payment.NewHandler(
+			paymentClient,
+			lg,
+			orderSvc.HandlePaymentResult,
+		)
+	}
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
