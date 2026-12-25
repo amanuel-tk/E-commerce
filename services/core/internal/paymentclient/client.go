@@ -6,6 +6,7 @@ import (
 	"time"
 
 	paymentv1 "github.com/amanuel-tk/E-commerce/proto/payment/v1"
+	"github.com/amanuel-tk/E-commerce/services/core/internal/order"
 	"github.com/amanuel-tk/E-commerce/services/core/internal/payment"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -15,6 +16,9 @@ type Client struct {
 	client  paymentv1.PaymentServiceClient
 	timeout time.Duration
 }
+
+var _ order.PaymentGateway = (*Client)(nil)
+var _ payment.HTTPGateway = (*Client)(nil)
 
 func NewClient(conn grpc.ClientConnInterface, timeout time.Duration) *Client {
 	return &Client{
@@ -72,6 +76,48 @@ func (c *Client) GetByProviderRef(ctx context.Context, providerRef string) (paym
 	}
 
 	return toPayment(resp.GetPayment())
+}
+
+func (c *Client) MarkSucceeded(ctx context.Context, paymentID uuid.UUID) (bool, uuid.UUID, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	req := &paymentv1.MarkSucceededRequest{
+		PaymentId: paymentID.String(),
+	}
+
+	resp, err := c.client.MarkSucceeded(ctx, req)
+	if err != nil {
+		return false, uuid.Nil, mapPaymentError(err)
+	}
+
+	orderID, err := uuid.Parse(resp.GetOrderId())
+	if err != nil || orderID == uuid.Nil {
+		return false, uuid.Nil, fmt.Errorf("invalid order_id in payment response")
+	}
+
+	return resp.GetChanged(), orderID, nil
+}
+
+func (c *Client) MarkFailed(ctx context.Context, paymentID uuid.UUID) (bool, uuid.UUID, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	req := &paymentv1.MarkFailedRequest{
+		PaymentId: paymentID.String(),
+	}
+
+	resp, err := c.client.MarkFailed(ctx, req)
+	if err != nil {
+		return false, uuid.Nil, mapPaymentError(err)
+	}
+
+	orderID, err := uuid.Parse(resp.GetOrderId())
+	if err != nil || orderID == uuid.Nil {
+		return false, uuid.Nil, fmt.Errorf("invalid order_id in payment response")
+	}
+
+	return resp.GetChanged(), orderID, nil
 }
 
 func toPayment(p *paymentv1.Payment) (payment.Payment, error) {
