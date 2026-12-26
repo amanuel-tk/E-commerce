@@ -51,11 +51,11 @@ func TestCreatePayment_TwiceGivesOneRow(t *testing.T) {
 	ctx := context.Background()
 	orderID := uuid.New()
 
-	p1, err := svc.CreatePayment(ctx, orderID, 5000, "usd")
+	p1, err := svc.CreatePayment(ctx, orderID, 5000, "usd", "fake")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p2, err := svc.CreatePayment(ctx, orderID, 5000, "USD")
+	p2, err := svc.CreatePayment(ctx, orderID, 5000, "USD", "fake")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestCreatePayment_ParallelGivesOneRow(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := svc.CreatePayment(ctx, orderID, 100, "USD"); err != nil {
+			if _, err := svc.CreatePayment(ctx, orderID, 100, "USD", "fake"); err != nil {
 				t.Errorf("create: %v", err)
 			}
 		}()
@@ -106,10 +106,10 @@ func TestCreatePayment_DifferentAmountIsConflict(t *testing.T) {
 	ctx := context.Background()
 	orderID := uuid.New()
 
-	if _, err := svc.CreatePayment(ctx, orderID, 5000, "USD"); err != nil {
+	if _, err := svc.CreatePayment(ctx, orderID, 5000, "USD", "fake"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := svc.CreatePayment(ctx, orderID, 9999, "USD")
+	_, err := svc.CreatePayment(ctx, orderID, 9999, "USD", "fake")
 	if !errors.Is(err, ErrPaymentConflict) {
 		t.Fatalf("err = %v, want ErrPaymentConflict", err)
 	}
@@ -119,10 +119,15 @@ func TestCreatePayment_Validation(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 
-	if _, err := svc.CreatePayment(ctx, uuid.New(), -1, "USD"); !errors.Is(err, ErrInvalidAmount) {
+	if _, err := svc.CreatePayment(
+		ctx, uuid.New(), -1, "USD", "fake",
+	); !errors.Is(err, ErrInvalidAmount) {
 		t.Fatalf("err = %v, want ErrInvalidAmount", err)
 	}
-	if _, err := svc.CreatePayment(ctx, uuid.New(), 100, "US"); !errors.Is(err, ErrInvalidCurrency) {
+
+	if _, err := svc.CreatePayment(
+		ctx, uuid.New(), 100, "US", "fake",
+	); !errors.Is(err, ErrInvalidCurrency) {
 		t.Fatalf("err = %v, want ErrInvalidCurrency", err)
 	}
 }
@@ -131,7 +136,7 @@ func TestSucceededThenFailedStaysSucceeded(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 
-	p, err := svc.CreatePayment(ctx, uuid.New(), 100, "USD")
+	p, err := svc.CreatePayment(ctx, uuid.New(), 100, "USD", "fake")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +166,7 @@ func TestParallelMarkSucceeded_OnlyOneChanges(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 
-	p, err := svc.CreatePayment(ctx, uuid.New(), 100, "USD")
+	p, err := svc.CreatePayment(ctx, uuid.New(), 100, "USD", "fake")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,11 +199,11 @@ func TestFakeProvider_SuccessAndFailureOnDemand(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := context.Background()
 
-	ok, err := svc.CreatePayment(ctx, uuid.New(), 100, "USD")
+	ok, err := svc.CreatePayment(ctx, uuid.New(), 100, "USD", "fake")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bad, err := svc.CreatePayment(ctx, uuid.New(), 100, "USD")
+	bad, err := svc.CreatePayment(ctx, uuid.New(), 100, "USD", "fake")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +227,7 @@ func TestCreatePayment_RepeatAfterFailedReturnsFailed(t *testing.T) {
 	ctx := context.Background()
 	orderID := uuid.New()
 
-	p, err := svc.CreatePayment(ctx, orderID, 100, "USD")
+	p, err := svc.CreatePayment(ctx, orderID, 100, "USD", "fake")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +235,7 @@ func TestCreatePayment_RepeatAfterFailedReturnsFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	again, err := svc.CreatePayment(ctx, orderID, 100, "USD")
+	again, err := svc.CreatePayment(ctx, orderID, 100, "USD", "fake")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,5 +249,42 @@ func TestMark_NotFound(t *testing.T) {
 	_, err := svc.MarkSucceeded(context.Background(), uuid.New())
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestCreatePayment_InvalidProvider(t *testing.T) {
+	svc := NewService(
+		nil,
+		NewFake("http://localhost:8080"),
+	)
+
+	_, err := svc.CreatePayment(
+		context.Background(),
+		uuid.New(),
+		100,
+		"ETB",
+		"unknown",
+	)
+
+	if !errors.Is(err, ErrInvalidProvider) {
+		t.Fatalf("err = %v, want ErrInvalidProvider", err)
+	}
+}
+func TestCreatePayment_UnregisteredProvider(t *testing.T) {
+	svc := NewService(
+		nil,
+		NewFake("http://localhost:8080"),
+	)
+
+	_, err := svc.CreatePayment(
+		context.Background(),
+		uuid.New(),
+		100,
+		"ETB",
+		"chapa",
+	)
+
+	if !errors.Is(err, ErrInvalidProvider) {
+		t.Fatalf("err = %v, want ErrInvalidProvider", err)
 	}
 }
