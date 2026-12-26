@@ -23,6 +23,7 @@ message CreatePaymentRequest {
   string order_id = 1;
   int64 amount_minor = 2;
   string currency = 3;
+  string provider = 4;
 }
 
 message CreatePaymentResponse {
