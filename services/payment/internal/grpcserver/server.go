@@ -35,7 +35,7 @@ func (s *Server) CreatePayment(ctx context.Context, req *paymentv1.CreatePayment
 		return nil, err
 	}
 
-	p, err := s.svc.CreatePayment(ctx, orderID, req.GetAmountMinor(), req.GetCurrency())
+	p, err := s.svc.CreatePayment(ctx, orderID, req.GetAmountMinor(), req.GetCurrency(), req.GetProvider())
 	if err != nil {
 		return nil, s.toGRPCError(ctx, err)
 	}
@@ -166,7 +166,8 @@ func (s *Server) toGRPCError(ctx context.Context, err error) error {
 		return status.Error(codes.DeadlineExceeded, "deadline exceeded")
 
 	case errors.Is(err, payment.ErrInvalidAmount),
-		errors.Is(err, payment.ErrInvalidCurrency):
+		errors.Is(err, payment.ErrInvalidCurrency),
+		errors.Is(err, payment.ErrInvalidProvider):
 		return status.Error(codes.InvalidArgument, err.Error())
 
 	case errors.Is(err, payment.ErrNotFound):
@@ -178,6 +179,8 @@ func (s *Server) toGRPCError(ctx context.Context, err error) error {
 	case errors.Is(err, payment.ErrProvider):
 		s.log.ErrorContext(ctx, "payment provider failed", "err", err)
 		return status.Error(codes.Unavailable, "payment provider unavailable")
+	case errors.Is(err, payment.ErrManualTransitionForbidden):
+		return status.Error(codes.PermissionDenied, err.Error())
 
 	default:
 		s.log.ErrorContext(ctx, "payment grpc request failed", "err", err)
