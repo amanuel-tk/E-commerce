@@ -17,11 +17,11 @@ const (
 
 type Payment struct {
 	ID          uuid.UUID
-	OrderID     uuid.UUID // only an id. payment never imports the order package.
+	OrderID     uuid.UUID
 	Provider    string
 	ProviderRef string
 	CheckoutURL string
-	AmountMinor int64 // money in minor units (cents). Never float.
+	AmountMinor int64
 	Currency    string
 	Status      Status
 	CreatedAt   time.Time
