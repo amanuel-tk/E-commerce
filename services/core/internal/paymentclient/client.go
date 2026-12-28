@@ -27,7 +27,7 @@ func NewClient(conn grpc.ClientConnInterface, timeout time.Duration) *Client {
 	}
 }
 
-func (c *Client) CreatePayment(ctx context.Context, orderID uuid.UUID, amountMinor int64, currency string) (payment.Payment, error) {
+func (c *Client) CreatePayment(ctx context.Context, orderID uuid.UUID, amountMinor int64, currency string, providerName string) (payment.Payment, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
@@ -35,6 +35,7 @@ func (c *Client) CreatePayment(ctx context.Context, orderID uuid.UUID, amountMin
 		OrderId:     orderID.String(),
 		AmountMinor: amountMinor,
 		Currency:    currency,
+		Provider:    providerName,
 	}
 
 	resp, err := c.client.CreatePayment(ctx, req)
