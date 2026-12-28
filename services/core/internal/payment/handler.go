@@ -49,6 +49,10 @@ func (h *Handler) transition(w http.ResponseWriter, r *http.Request, fn func(con
 		return
 	}
 
+	if p.Provider != "fake" {
+		httpx.WriteError(w, http.StatusForbidden, "manual transitions are only allowed for fake payments")
+		return
+	}
 	changed, orderID, err := fn(r.Context(), p.ID)
 	if err != nil {
 		h.writeError(w, r, err)
