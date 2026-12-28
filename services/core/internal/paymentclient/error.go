@@ -14,11 +14,18 @@ func mapPaymentError(err error) error {
 	}
 
 	switch status.Code(err) {
+
+	case codes.InvalidArgument:
+		return fmt.Errorf("%w: %w", payment.ErrInvalidRequest, err)
+
 	case codes.NotFound:
 		return payment.ErrNotFound
 
 	case codes.AlreadyExists:
 		return fmt.Errorf("%w: %w", payment.ErrPaymentConflict, err)
+
+	case codes.PermissionDenied:
+		return fmt.Errorf("%w: %w", payment.ErrManualTransitionForbidden, err)
 
 	default:
 		return err
