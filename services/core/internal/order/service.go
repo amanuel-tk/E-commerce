@@ -31,6 +31,7 @@ type Store interface {
 	GetByUserKey(ctx context.Context, userID uuid.UUID, key string) (Order, error)
 	ListByUser(ctx context.Context, userID uuid.UUID, limit, offset int) ([]Order, error)
 	Transition(ctx context.Context, id uuid.UUID, from []Status, to Status) (bool, error)
+	ListUnfinishedPayments(ctx context.Context, after uuid.UUID, limit int) ([]Order, error)
 }
 
 type Config struct {
@@ -64,7 +65,7 @@ type CheckoutResult struct {
 	PaymentURL string
 }
 
-func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, key string, input []ItemInput) (CheckoutResult, error) {
+func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, key string, input []ItemInput, provider string) (CheckoutResult, error) {
 	key = strings.TrimSpace(key)
 
 	if key == "" {
@@ -73,6 +74,15 @@ func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, key string, in
 
 	if len(key) > maxKeyLen {
 		return CheckoutResult{}, fmt.Errorf("%w: Idempotency-Key is longer than %d", ErrInvalidRequest, maxKeyLen)
+	}
+
+	provider = strings.ToLower(strings.TrimSpace(provider))
+
+	switch provider {
+	case "fake", "chapa":
+		// Recognized provider.
+	default:
+		return CheckoutResult{}, fmt.Errorf("%w: unsupported payment provider", ErrInvalidRequest)
 	}
 
 	items, err := mergeItems(input)
@@ -84,7 +94,7 @@ func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, key string, in
 
 	switch {
 	case err == nil:
-		return s.replay(ctx, existing, items)
+		return s.replay(ctx, existing, items, provider)
 
 	case !errors.Is(err, ErrNotFound):
 		return CheckoutResult{}, fmt.Errorf(
@@ -98,18 +108,19 @@ func (s *Service) Checkout(ctx context.Context, userID uuid.UUID, key string, in
 	}
 
 	o, created, err := s.store.CreateWithItems(ctx, Order{
-		UserID:         userID,
-		TotalMinor:     total,
-		Currency:       currency,
-		IdempotencyKey: key,
-		Items:          lines,
+		UserID:          userID,
+		TotalMinor:      total,
+		Currency:        currency,
+		IdempotencyKey:  key,
+		Items:           lines,
+		PaymentProvider: provider,
 	})
 	if err != nil {
 		return CheckoutResult{}, fmt.Errorf("create order: %w", err)
 	}
 
 	if !created {
-		return s.replay(ctx, o, items)
+		return s.replay(ctx, o, items, provider)
 	}
 
 	return s.continueCheckout(ctx, o)
@@ -160,7 +171,7 @@ func (s *Service) continueCheckout(ctx context.Context, o Order) (CheckoutResult
 		return CheckoutResult{Order: o}, nil
 	}
 
-	pay, err := s.payments.CreatePayment(ctx, o.ID, o.TotalMinor, o.Currency)
+	pay, err := s.payments.CreatePayment(ctx, o.ID, o.TotalMinor, o.Currency, o.PaymentProvider)
 	if err != nil {
 		return CheckoutResult{}, fmt.Errorf(
 			"%w: %v", ErrPaymentUnavailable, err,
@@ -213,8 +224,9 @@ func mergeItems(in []ItemInput) ([]ItemInput, error) {
 	return out, nil
 }
 
-func (s *Service) replay(ctx context.Context, existing Order, items []ItemInput) (CheckoutResult, error) {
-	if !sameItems(existing.Items, items) {
+func (s *Service) replay(ctx context.Context, existing Order, items []ItemInput, provider string) (CheckoutResult, error) {
+
+	if !sameItems(existing.Items, items) || existing.PaymentProvider != provider {
 		return CheckoutResult{}, ErrIdempotencyConflict
 	}
 
@@ -328,35 +340,84 @@ func (s *Service) moveAfterFailure(ctx context.Context, orderID uuid.UUID, to St
 }
 
 func (s *Service) HandlePaymentResult(ctx context.Context, orderID uuid.UUID, succeeded bool) error {
-	from := []Status{StatusPending, StatusAwaitingPayment}
+
+	o, err := s.store.GetByID(ctx, orderID)
+	if err != nil {
+		return fmt.Errorf("get order: %w", err)
+	}
 
 	if succeeded {
-		changed, err := s.store.Transition(ctx, orderID, from, StatusConfirmed)
+
+		if o.Status == StatusConfirmed || o.Status == StatusRefundRequired {
+			return nil
+		}
+
+		if o.Status == StatusCancelled || o.Status == StatusRejected {
+
+			_, err := s.store.Transition(ctx, orderID, []Status{o.Status}, StatusRefundRequired)
+			return err
+		}
+
+		if o.Status == StatusPending || o.Status == StatusAwaitingPayment {
+
+			_, err := s.store.Transition(ctx, orderID, []Status{
+				StatusPending,
+				StatusAwaitingPayment,
+			},
+				StatusPaymentReceived,
+			)
+			if err != nil {
+				return fmt.Errorf("record payment received: %w", err)
+			}
+		}
+
+		o, err = s.store.GetByID(ctx, orderID)
+		if err != nil {
+			return fmt.Errorf("reload order: %w", err)
+		}
+
+		if o.Status != StatusPaymentReceived {
+			return nil
+		}
+
+		if err := s.inventory.Commit(ctx, orderID); err != nil {
+
+			if errors.Is(err, ErrReservationClosed) {
+				_, transitionErr := s.store.Transition(ctx, orderID, []Status{StatusPaymentReceived}, StatusRefundRequired)
+				if transitionErr != nil {
+					return fmt.Errorf("mark refund required: %w", transitionErr)
+				}
+
+				s.log.WarnContext(ctx, "paid order requires refund", "order_id", orderID)
+
+				return nil
+			}
+
+			return fmt.Errorf("commit stock: %w", err)
+		}
+
+		_, err = s.store.Transition(ctx, orderID, []Status{StatusPaymentReceived}, StatusConfirmed)
 		if err != nil {
 			return fmt.Errorf("confirm order: %w", err)
 		}
-		if !changed {
-			s.log.WarnContext(ctx, "payment succeeded but order is not open", "order_id", orderID)
-			return nil
-		}
-		if err := s.inventory.Commit(ctx, orderID); err != nil {
-			s.log.ErrorContext(ctx, "commit stock failed after confirm", "order_id", orderID, "err", err)
-			return fmt.Errorf("commit stock: %w", err)
-		}
+
 		return nil
 	}
 
-	changed, err := s.store.Transition(ctx, orderID, from, StatusCancelled)
+	if o.Status != StatusPending && o.Status != StatusAwaitingPayment {
+		return nil
+	}
+
+	if err := s.inventory.Release(ctx, orderID); err != nil {
+		return fmt.Errorf("release stock: %w", err)
+	}
+
+	_, err = s.store.Transition(ctx, orderID, []Status{StatusPending, StatusAwaitingPayment}, StatusCancelled)
+
 	if err != nil {
 		return fmt.Errorf("cancel order: %w", err)
 	}
-	if !changed {
-		return nil
-	}
-	if err := s.inventory.Release(ctx, orderID); err != nil {
-		s.log.ErrorContext(ctx, "release stock failed after cancel", "order_id", orderID, "err", err)
-		return fmt.Errorf("release stock: %w", err)
-	}
+
 	return nil
 }
 
