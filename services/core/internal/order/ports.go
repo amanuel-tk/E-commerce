@@ -20,10 +20,6 @@ type Inventory interface {
 }
 
 type PaymentGateway interface {
-	CreatePayment(
-		ctx context.Context,
-		orderID uuid.UUID,
-		amountMinor int64,
-		currency string,
-	) (payment.Payment, error)
+	CreatePayment(ctx context.Context, orderID uuid.UUID, amountMinor int64, currency string, providerName string) (payment.Payment, error)
+	GetByOrderID(ctx context.Context, orderID uuid.UUID) (payment.Payment, error)
 }
