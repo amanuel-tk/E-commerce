@@ -3,7 +3,8 @@ package order
 import "time"
 
 type CheckoutRequest struct {
-	Items []CheckoutItem `json:"items"`
+	Provider string         `json:"provider"`
+	Items    []CheckoutItem `json:"items"`
 }
 
 type CheckoutItem struct {
