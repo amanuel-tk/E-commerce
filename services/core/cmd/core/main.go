@@ -145,6 +145,25 @@ func run() error {
 	)
 	orderHandler := order.NewHandler(orderSvc, lg)
 
+	workerCtx, cancelWorker := context.WithCancel(ctx)
+
+	workerDone := make(chan struct{})
+
+	go func() {
+		defer close(workerDone)
+
+		orderSvc.RunPaymentReconciliation(
+			workerCtx,
+			10*time.Second,
+			100,
+		)
+	}()
+
+	defer func() {
+		cancelWorker()
+		<-workerDone
+	}()
+
 	var paymentHandler *payment.Handler
 
 	if cfg.Env == "dev" {
