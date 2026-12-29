@@ -9,11 +9,13 @@ import (
 type Status string
 
 const (
-	StatusPending         Status = "pending"
-	StatusAwaitingPayment Status = "awaiting_payment"
 	StatusConfirmed       Status = "confirmed"
 	StatusCancelled       Status = "cancelled"
 	StatusRejected        Status = "rejected"
+	StatusPending         Status = "pending"
+	StatusAwaitingPayment Status = "awaiting_payment"
+	StatusPaymentReceived Status = "payment_received"
+	StatusRefundRequired  Status = "refund_required"
 )
 
 type OrderItem struct {
@@ -25,13 +27,14 @@ type OrderItem struct {
 }
 
 type Order struct {
-	ID             uuid.UUID
-	UserID         uuid.UUID
-	Status         Status
-	TotalMinor     int64
-	Currency       string
-	IdempotencyKey string
-	Items          []OrderItem
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID              uuid.UUID
+	UserID          uuid.UUID
+	Status          Status
+	TotalMinor      int64
+	Currency        string
+	PaymentProvider string
+	IdempotencyKey  string
+	Items           []OrderItem
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
