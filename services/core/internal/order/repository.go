@@ -17,7 +17,7 @@ func NewRepository(db *pgxpool.Pool) *Repository {
 	return &Repository{db: db}
 }
 
-const orderCols = `id, user_id, status, total_minor, currency, idempotency_key, created_at, updated_at`
+const orderCols = `id, user_id, status, total_minor, currency,payment_provider, idempotency_key, created_at, updated_at`
 
 type scanner interface {
 	Scan(dest ...any) error
@@ -25,8 +25,7 @@ type scanner interface {
 
 func scanOrder(s scanner) (Order, error) {
 	var o Order
-	err := s.Scan(&o.ID, &o.UserID, &o.Status, &o.TotalMinor, &o.Currency,
-		&o.IdempotencyKey, &o.CreatedAt, &o.UpdatedAt)
+	err := s.Scan(&o.ID, &o.UserID, &o.Status, &o.TotalMinor, &o.Currency, &o.PaymentProvider, &o.IdempotencyKey, &o.CreatedAt, &o.UpdatedAt)
 	return o, err
 }
 
@@ -38,11 +37,11 @@ func (r *Repository) CreateWithItems(ctx context.Context, o Order) (Order, bool,
 	defer tx.Rollback(ctx)
 
 	row := tx.QueryRow(ctx, `
-		INSERT INTO orders (user_id, status, total_minor, currency, idempotency_key)
-		VALUES ($1, 'pending', $2, $3, $4)
+		INSERT INTO orders (user_id, status, total_minor, currency,payment_provider, idempotency_key)
+		VALUES ($1, 'pending', $2, $3, $4, $5)
 		ON CONFLICT (user_id, idempotency_key) DO NOTHING
 		RETURNING `+orderCols,
-		o.UserID, o.TotalMinor, o.Currency, o.IdempotencyKey)
+		o.UserID, o.TotalMinor, o.Currency, o.PaymentProvider, o.IdempotencyKey)
 
 	created, err := scanOrder(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -167,4 +166,34 @@ func (r *Repository) Transition(ctx context.Context, id uuid.UUID, from []Status
 		return false, ErrNotFound
 	}
 	return false, nil
+}
+
+func (r *Repository) ListUnfinishedPayments(ctx context.Context, after uuid.UUID, limit int) ([]Order, error) {
+
+	rows, err := r.db.Query(ctx, `
+		SELECT `+orderCols+`
+		FROM orders
+		WHERE status IN ('awaiting_payment', 'payment_received')
+		AND id > $1
+		ORDER BY id
+		LIMIT $2
+	`, after, limit)
+
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	orders := make([]Order, 0, limit)
+
+	for rows.Next() {
+		o, err := scanOrder(rows)
+		if err != nil {
+			return nil, err
+		}
+
+		orders = append(orders, o)
+	}
+
+	return orders, rows.Err()
 }
