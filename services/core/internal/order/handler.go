@@ -58,7 +58,7 @@ func (h *Handler) Checkout(w http.ResponseWriter, r *http.Request) {
 		items = append(items, ItemInput{ProductID: pid, Quantity: it.Quantity})
 	}
 
-	res, err := h.svc.Checkout(r.Context(), userID, r.Header.Get("Idempotency-Key"), items)
+	res, err := h.svc.Checkout(r.Context(), userID, r.Header.Get("Idempotency-Key"), items, req.Provider)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
