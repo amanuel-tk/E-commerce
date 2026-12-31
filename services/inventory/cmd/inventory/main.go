@@ -11,6 +11,7 @@ import (
 
 	"github.com/amanuel-tk/E-commerce/pkg/grpcx"
 	"github.com/amanuel-tk/E-commerce/pkg/logger"
+	"github.com/amanuel-tk/E-commerce/pkg/otelx"
 	"github.com/amanuel-tk/E-commerce/pkg/postgres"
 	inventoryv1 "github.com/amanuel-tk/E-commerce/proto/inventory/v1"
 	"github.com/amanuel-tk/E-commerce/services/inventory/internal/config"
@@ -43,6 +44,25 @@ func run() error {
 		syscall.SIGTERM,
 	)
 	defer stop()
+
+	shutdownTracing, err := otelx.Setup(ctx, "inventory")
+	if err != nil {
+		return fmt.Errorf("initialize OpenTelemetry: %w", err)
+	}
+
+	defer func() {
+		traceCtx, cancel := context.WithTimeout(
+			context.Background(),
+			10*time.Second,
+		)
+		defer cancel()
+
+		if err := shutdownTracing(traceCtx); err != nil {
+			lg.Error("OpenTelemetry shutdown failed", "err", err)
+		}
+	}()
+
+	lg.Info("OpenTelemetry initialized", "service", "inventory")
 
 	db, err := postgres.NewDatabase(ctx, cfg.DatabaseURL)
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/amanuel-tk/E-commerce/pkg/grpcx"
 	"github.com/amanuel-tk/E-commerce/pkg/logger"
+	"github.com/amanuel-tk/E-commerce/pkg/otelx"
 	"github.com/amanuel-tk/E-commerce/pkg/postgres"
 
 	paymentv1 "github.com/amanuel-tk/E-commerce/proto/payment/v1"
@@ -47,6 +48,25 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 
 	defer stop()
+
+	shutdownTracing, err := otelx.Setup(ctx, "payment")
+	if err != nil {
+		return fmt.Errorf("initialize OpenTelemetry: %w", err)
+	}
+
+	defer func() {
+		traceCtx, cancel := context.WithTimeout(
+			context.Background(),
+			10*time.Second,
+		)
+		defer cancel()
+
+		if err := shutdownTracing(traceCtx); err != nil {
+			lg.Error("OpenTelemetry shutdown failed", "err", err)
+		}
+	}()
+
+	lg.Info("OpenTelemetry initialized", "service", "payment")
 
 	db, err := postgres.NewDatabase(ctx, cfg.DatabaseURL)
 	if err != nil {

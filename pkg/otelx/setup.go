@@ -14,10 +14,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
-func Setup(
-	ctx context.Context,
-	serviceName string,
-) (func(context.Context) error, error) {
+func Setup(ctx context.Context, serviceName string) (func(context.Context) error, error) {
 	res, err := newResource(serviceName)
 	if err != nil {
 		return nil, fmt.Errorf("create telemetry resource: %w", err)
