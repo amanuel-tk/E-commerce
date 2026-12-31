@@ -21,6 +21,14 @@ services:
     volumes:
       - redis_data:/data
     restart: unless-stopped
+  
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    container_name: jaeger
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4317:4317"
 
 volumes:
   pgdata:
