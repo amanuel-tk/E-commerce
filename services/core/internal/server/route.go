@@ -16,6 +16,9 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type Deps struct {
@@ -34,6 +37,9 @@ func NewRouter(d Deps) http.Handler {
 	r := chi.NewRouter()
 
 	r.Use(
+
+		otelhttp.NewMiddleware("http.server"),
+		traceRoute,
 		middleware.RequestID,
 		middleware.RealIP,
 		requestLogger(d.Logger),
@@ -56,6 +62,32 @@ func NewRouter(d Deps) http.Handler {
 	}
 
 	return r
+}
+
+func traceRoute(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			routeCtx := chi.RouteContext(r.Context())
+			if routeCtx == nil {
+				return
+			}
+
+			pattern := routeCtx.RoutePattern()
+			if pattern == "" {
+				return
+			}
+
+			span := trace.SpanFromContext(r.Context())
+
+			span.SetName(r.Method + " " + pattern)
+
+			span.SetAttributes(
+				attribute.String("http.route", pattern),
+			)
+		}()
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 func requestLogger(l *slog.Logger) func(http.Handler) http.Handler {
